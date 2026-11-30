@@ -1,4 +1,5 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, SettingDefinitionItem } from "obsidian";
+import { settingRow } from "./settingDefs";
 import type BrewinInventoryPlugin from "./main";
 
 export interface InventorySettings {
@@ -26,35 +27,36 @@ export class InventorySettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  getSettingDefinitions(): SettingDefinitionItem[] {
     const s = this.plugin.settings;
-    new Setting(containerEl)
-      .setName("Items folder")
-      .setDesc("Where the item notes live, subfolders included. A note there is an item if it has the tag below or item properties (place, bought price…).")
-      .addText((t) =>
-        t.setPlaceholder("Inventory").setValue(s.folder).onChange(async (v) => {
-          s.folder = v.trim() || DEFAULT_SETTINGS.folder;
-          await this.plugin.saveSettings();
-        }),
-      );
-    new Setting(containerEl)
-      .setName("Item tag")
-      .setDesc("The tag that marks an item. Its sub-tags are the categories: Inventory/Tech/Device is Tech / Device.")
-      .addText((t) =>
-        t.setPlaceholder("Inventory").setValue(s.tagPrefix).onChange(async (v) => {
-          s.tagPrefix = v.trim().replace(/^#/, "") || DEFAULT_SETTINGS.tagPrefix;
-          await this.plugin.saveSettings();
-        }),
-      );
-    new Setting(containerEl)
-      .setName("Currency symbol")
-      .addText((t) =>
-        t.setPlaceholder("£").setValue(s.currency).onChange(async (v) => {
-          s.currency = v;
-          await this.plugin.saveSettings();
-        }),
-      );
+    return [
+      settingRow(
+        "Items folder",
+        "Where the item notes live, subfolders included. A note there is an item if it has the tag below or item properties (place, bought price…).",
+        (set) =>
+          set.addText((t) =>
+            t.setPlaceholder("Inventory").setValue(s.folder).onChange(async (v) => {
+              s.folder = v.trim() || DEFAULT_SETTINGS.folder;
+              await this.plugin.saveSettings();
+            }),
+          ),
+      ),
+      settingRow("Item tag", "The tag that marks an item. Its sub-tags are the categories: Inventory/Tech/Device is Tech / Device.", (set) =>
+        set.addText((t) =>
+          t.setPlaceholder("Inventory").setValue(s.tagPrefix).onChange(async (v) => {
+            s.tagPrefix = v.trim().replace(/^#/, "") || DEFAULT_SETTINGS.tagPrefix;
+            await this.plugin.saveSettings();
+          }),
+        ),
+      ),
+      settingRow("Currency symbol", undefined, (set) =>
+        set.addText((t) =>
+          t.setPlaceholder("£").setValue(s.currency).onChange(async (v) => {
+            s.currency = v;
+            await this.plugin.saveSettings();
+          }),
+        ),
+      ),
+    ];
   }
 }

@@ -37,6 +37,11 @@ New items get the same properties, in the same order, and go in the folder where
 - **Item tag**: default `Inventory`. Its sub-tags are the categories.
 - **Currency symbol**: default `£`.
 
+## Vault access
+
+Inventory reads only the notes in its items folder, by walking that folder; it never lists the rest
+of the vault.
+
 ## Installing
 
 In Obsidian, open *Settings → Community plugins → Browse* and search for **Brewin Inventory**. Until it

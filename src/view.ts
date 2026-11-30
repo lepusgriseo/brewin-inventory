@@ -2,7 +2,7 @@
 // places and the items that hold other items; Spending is where the money went, by category, place and
 // time, and what came back from selling.
 
-import { ItemView, Menu, TAbstractFile, TFile, WorkspaceLeaf, setIcon } from "obsidian";
+import { App, ItemView, Menu, TAbstractFile, TFile, WorkspaceLeaf, setIcon } from "obsidian";
 import { Item, categoryLabel, money, spentOn, statusOf, topCategory } from "./items";
 import { PlaceNode, byName, locate, locationLabel, placeTree } from "./places";
 import { Bar, byCategory, byPlace, byYear, sales, totals } from "./spending";
@@ -16,26 +16,19 @@ type StatusFilter = "owned" | "sold" | "gone" | "all";
 type Sort = "name" | "price" | "newest";
 
 const TAB_KEY = "brewin-inventory:tab";
-const loadTab = (): Tab => {
-  try {
-    const v = window.localStorage.getItem(TAB_KEY);
-    return v === "places" || v === "spending" ? v : "items";
-  } catch {
-    return "items";
-  }
+// The open tab is remembered per device and vault, in Obsidian's own local storage.
+const loadTab = (app: App): Tab => {
+  const v = app.loadLocalStorage(TAB_KEY) as unknown;
+  return v === "places" || v === "spending" ? v : "items";
 };
-const saveTab = (t: Tab) => {
-  try {
-    window.localStorage.setItem(TAB_KEY, t);
-  } catch {
-    /* not available: the tab just isn't remembered */
-  }
+const saveTab = (app: App, t: Tab) => {
+  app.saveLocalStorage(TAB_KEY, t);
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export class InventoryView extends ItemView {
-  private tab: Tab = loadTab();
+  private tab: Tab = loadTab(this.app);
   private query = "";
   private status: StatusFilter = "owned";
   private category = "";
@@ -131,7 +124,7 @@ export class InventoryView extends ItemView {
       });
       b.addEventListener("click", () => {
         this.tab = id;
-        saveTab(id);
+        saveTab(this.app, id);
         this.render();
       });
     }
@@ -418,7 +411,7 @@ export class InventoryView extends ItemView {
         this.status = this.spendScope === "owned" ? "owned" : "all";
         this.needs = true;
         this.query = this.category = this.room = "";
-        saveTab("items");
+        saveTab(this.app, "items");
         this.render();
       });
     }

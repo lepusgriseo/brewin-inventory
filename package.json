@@ -1,6 +1,6 @@
 {
   "name": "brewin-inventory",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Track what you own in Obsidian: where it is, what it cost, what you got back",
   "main": "main.js",
   "type": "module",
@@ -18,7 +18,6 @@
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "builtin-modules": "^3.3.0",
     "esbuild": "^0.21.5",
     "obsidian": "^1.5.7",
     "tsx": "^4.16.0",

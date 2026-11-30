@@ -77,7 +77,7 @@ export class ItemModal extends Modal {
     this.titleEl.setText(it ? `Edit ${it.name}` : "Add an item");
     const grid = contentEl.createDiv({ cls: "brewin-inventory-form" });
     const name = field(grid, "Name", { value: it?.name, placeholder: "What it is" });
-    name.addClass("is-wide");
+    name.parentElement?.addClass("is-wide");
     const category = field(grid, "Category", {
       value: it ? it.category.join("/") : "",
       placeholder: "Tech/Device",

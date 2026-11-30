@@ -228,7 +228,7 @@
 
 /* ── Dialogs ───────────────────────────────────────────────────────────────── */
 .brewin-inventory-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 12px; }
-.brewin-inventory-form .is-wide, .brewin-inventory-field:has(.is-wide) { grid-column: 1 / -1; }
+.brewin-inventory-form .is-wide { grid-column: 1 / -1; }
 .brewin-inventory-field label {
   display: block;
   margin-bottom: 3px;

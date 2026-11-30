@@ -6,6 +6,7 @@ import { App, TFile, normalizePath } from "obsidian";
 import { ITEM_KEYS, Item, isItem, itemFromFrontmatter } from "./items";
 import { Place, formatPlace, movedPlace } from "./places";
 import { yaml } from "./yaml";
+import { notesIn } from "./notesIn";
 
 /** What a new item note always has; the rest of ITEM_KEYS only when filled in, as the existing notes do. */
 const CORE_KEYS = new Set(["quantity", "bought date", "bought price", "sold date", "sold price", "brand", "place", "active", "comments"]);
@@ -74,7 +75,7 @@ export class InventoryStore {
   }
 
   private files(): TFile[] {
-    return this.app.vault.getMarkdownFiles().filter((f) => this.inFolder(f.path));
+    return notesIn(this.app, this.folder);
   }
 
   /** The folder's own note (Inventory/Inventory.md) is its hub, never an item. */
