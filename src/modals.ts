@@ -64,6 +64,17 @@ export function placeChoices(items: Item[], self?: Item): { text: string; value:
   return [...paths, ...holders];
 }
 
+
+/**
+ * A button that starts async work. The promise is handled here rather than handed to the DOM, and a
+ * failure is shown in the dialog's error line instead of disappearing.
+ */
+function onClickAsync(button: HTMLElement, error: HTMLElement, work: () => Promise<void>): void {
+  button.addEventListener("click", () => {
+    work().catch((e: unknown) => error.setText(e instanceof Error ? e.message : String(e)));
+  });
+}
+
 export class ItemModal extends Modal {
   constructor(app: App, private plugin: BrewinInventoryPlugin, private item: Item | null, private preset: { place?: string } = {}) {
     super(app);
@@ -109,7 +120,7 @@ export class ItemModal extends Modal {
     const cancel = row.createEl("button", { cls: "brewin-inventory-btn", text: "Cancel" });
     cancel.addEventListener("click", () => this.close());
     const save = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: it ? "Save" : "Add" });
-    save.addEventListener("click", async () => {
+    onClickAsync(save, error, async () => {
       const p = price.value.trim() ? toNumber(price.value) : null;
       const q = toNumber(quantity.value) ?? 1;
       if (!name.value.trim()) return void error.setText("It needs a name.");
@@ -174,13 +185,13 @@ export class SoldModal extends Modal {
     const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
     const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
     const gone = row.createEl("button", { cls: "brewin-inventory-btn", text: "Gave away or lost" });
-    gone.addEventListener("click", async () => {
+    onClickAsync(gone, error, async () => {
       await this.plugin.store.update(it.path, { active: false, soldDate: null, soldPrice: null });
       new Notice(`${it.name} marked as gone.`);
       this.close();
     });
     const sold = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Sold" });
-    sold.addEventListener("click", async () => {
+    onClickAsync(sold, error, async () => {
       const p = price.value.trim() ? toNumber(price.value) : null;
       if (price.value.trim() && p === null) return void error.setText("The price should be a number, like 24.99.");
       if (p === null) return void error.setText("Enter what it sold for, or choose “Gave away or lost”.");
@@ -222,7 +233,7 @@ export class PlaceModal extends Modal {
     const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
     const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
     const ok = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Move" });
-    ok.addEventListener("click", async () => {
+    onClickAsync(ok, error, async () => {
       const next = parsePlace(input.value);
       try {
         if (isItem) {

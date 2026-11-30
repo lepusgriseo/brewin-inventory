@@ -1,7 +1,7 @@
 {
   "id": "brewin-inventory",
   "name": "Brewin Inventory",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "minAppVersion": "1.13.0",
   "description": "Track what you own: where everything is (rooms, containers, things inside things), what it cost, and what you got back when you sold it. Each item is a plain note.",
   "author": "lepusalbus",
