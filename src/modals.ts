@@ -1,0 +1,270 @@
+// The dialogs: add or edit an item, mark it sold or gone, move or rename a place, and "where is…?".
+
+import { App, FuzzySuggestModal, Modal, Notice } from "obsidian";
+import { Item, categoryLabel, money, statusOf, toNumber } from "./items";
+import { Place, byName, formatPlace, locate, locationLabel, parsePlace, placePaths } from "./places";
+import type { ItemPatch } from "./store";
+import type BrewinInventoryPlugin from "./main";
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** A labelled field. `suggest` gives tap-to-fill chips that narrow as you type. */
+function field(
+  parent: HTMLElement,
+  label: string,
+  opts: { value?: string; type?: string; inputmode?: string; placeholder?: string; multi?: boolean; suggest?: () => { text: string; value: string }[] },
+): HTMLInputElement | HTMLTextAreaElement {
+  const wrap = parent.createDiv({ cls: "brewin-inventory-field" });
+  const id = `brewin-inventory-${label.toLowerCase().replace(/\W+/g, "-")}`;
+  wrap.createEl("label", { text: label, attr: { for: id } });
+  const input = opts.multi
+    ? wrap.createEl("textarea", { cls: "brewin-inventory-textarea", attr: { id, rows: "2", placeholder: opts.placeholder ?? "" } })
+    : wrap.createEl("input", {
+        type: opts.type ?? "text",
+        cls: "brewin-inventory-input",
+        attr: { id, placeholder: opts.placeholder ?? "", ...(opts.inputmode ? { inputmode: opts.inputmode } : {}), enterkeyhint: "next" },
+      });
+  input.value = opts.value ?? "";
+  if (opts.suggest) {
+    const chips = wrap.createDiv({ cls: "brewin-inventory-suggest" });
+    const draw = () => {
+      chips.empty();
+      const q = input.value.trim().toLowerCase();
+      const all = opts.suggest!();
+      const hits = all.filter((s) => !q || s.text.toLowerCase().includes(q) || s.value.toLowerCase().includes(q)).filter((s) => s.value.toLowerCase() !== q);
+      for (const s of hits.slice(0, 8)) {
+        const b = chips.createEl("button", { cls: "brewin-inventory-chip", text: s.text });
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          input.value = s.value;
+          draw();
+        });
+      }
+    };
+    // Chips show once the field is in use, so a long form isn't a wall of them.
+    input.addEventListener("input", draw);
+    input.addEventListener("focus", draw);
+    if (input.value) draw();
+  }
+  return input;
+}
+
+const categoryPaths = (items: Item[]): string[] => {
+  const out = new Set<string>();
+  for (const i of items) for (let n = 1; n <= i.category.length; n++) out.add(i.category.slice(0, n).join("/"));
+  return [...out].sort((a, b) => a.localeCompare(b));
+};
+
+/** Places to pick from: every place path in use, and every owned item as something to be inside. */
+export function placeChoices(items: Item[], self?: Item): { text: string; value: string }[] {
+  const paths = placePaths(items).map((p) => ({ text: p.replace(/\//g, " › "), value: p }));
+  const holders = items
+    .filter((i) => i !== self && statusOf(i) === "owned")
+    .map((i) => ({ text: `📦 in ${i.name}`, value: `[[${i.name}]]` }));
+  return [...paths, ...holders];
+}
+
+export class ItemModal extends Modal {
+  constructor(app: App, private plugin: BrewinInventoryPlugin, private item: Item | null, private preset: { place?: string } = {}) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    const items = this.plugin.store.items();
+    const it = this.item;
+    contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.titleEl.setText(it ? `Edit ${it.name}` : "Add an item");
+    const grid = contentEl.createDiv({ cls: "brewin-inventory-form" });
+    const name = field(grid, "Name", { value: it?.name, placeholder: "What it is" });
+    name.addClass("is-wide");
+    const category = field(grid, "Category", {
+      value: it ? it.category.join("/") : "",
+      placeholder: "Tech/Device",
+      suggest: () => categoryPaths(items).map((c) => ({ text: c.replace(/\//g, " / "), value: c })),
+    });
+    const place = field(grid, "Place", {
+      value: it ? it.placeRaw ?? "" : this.preset.place ?? "",
+      placeholder: "Room/Shelf, or pick an item it's in",
+      suggest: () => placeChoices(items, it ?? undefined),
+    });
+    const price = field(grid, "Price each", { value: it?.price != null ? String(it.price) : "", inputmode: "decimal", placeholder: "0.00" });
+    const quantity = field(grid, "Quantity", { value: String(it?.quantity ?? 1), inputmode: "numeric" });
+    const bought = field(grid, "Bought", { value: it?.bought ?? "", type: "date" });
+    // The rest is folded away on a new item, and open on one that already has any of it.
+    const more = contentEl.createEl("details", { cls: "brewin-inventory-more" });
+    more.createEl("summary", { text: "More details" });
+    if (it && [it.brand, it.model, it.retailer, it.serial, it.warranty, it.comments].some(Boolean)) more.open = true;
+    const extra = more.createDiv({ cls: "brewin-inventory-form" });
+    const brand = field(extra, "Brand", { value: it?.brand ?? "" });
+    const model = field(extra, "Model", { value: it?.model ?? "" });
+    const retailer = field(extra, "Bought from", { value: it?.retailer ?? "" });
+    const serial = field(extra, "Serial number", { value: it?.serial ?? "" });
+    const warranty = field(extra, "Warranty until", { value: it?.warranty ?? "", type: "date" });
+    const comments = field(extra, "Comments", { value: it?.comments ?? "", multi: true });
+    comments.parentElement?.addClass("is-wide");
+    const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
+
+    const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
+    const cancel = row.createEl("button", { cls: "brewin-inventory-btn", text: "Cancel" });
+    cancel.addEventListener("click", () => this.close());
+    const save = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: it ? "Save" : "Add" });
+    save.addEventListener("click", async () => {
+      const p = price.value.trim() ? toNumber(price.value) : null;
+      const q = toNumber(quantity.value) ?? 1;
+      if (!name.value.trim()) return void error.setText("It needs a name.");
+      if (price.value.trim() && p === null) return void error.setText("The price should be a number, like 24.99.");
+      const text = (el: HTMLInputElement | HTMLTextAreaElement) => el.value.trim() || null;
+      const patch: ItemPatch = {
+        name: name.value.trim(),
+        category: category.value.split(/\s*(?:\/|›)\s*/).map((s) => s.trim()).filter(Boolean),
+        place: parsePlace(place.value),
+        price: p,
+        quantity: q > 0 ? q : 1,
+        bought: text(bought),
+        brand: text(brand),
+        model: text(model),
+        retailer: text(retailer),
+        serial: text(serial),
+        warranty: text(warranty),
+        comments: text(comments),
+      };
+      try {
+        save.disabled = true;
+        if (it) {
+          // Brand links ([[Peak Design]]) are kept as links unless the brand was changed.
+          if (it.brand && patch.brand === it.brand) delete patch.brand;
+          await this.plugin.store.update(it.path, patch);
+        } else {
+          await this.plugin.store.create(patch.name!, patch, items);
+        }
+        new Notice(it ? `Saved ${patch.name}.` : `Added ${patch.name}.`);
+        this.close();
+      } catch (e) {
+        save.disabled = false;
+        error.setText((e as Error).message);
+      }
+    });
+    window.setTimeout(() => (it ? null : name.focus()), 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+export class SoldModal extends Modal {
+  constructor(app: App, private plugin: BrewinInventoryPlugin, private item: Item) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    const it = this.item;
+    contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.titleEl.setText(`${it.name} is gone`);
+    const cur = this.plugin.settings.currency;
+    contentEl.createEl("p", {
+      cls: "brewin-inventory-sub",
+      text: it.price !== null ? `Paid ${money(it.price * it.quantity, cur)}.` : "No price recorded for it.",
+    });
+    const grid = contentEl.createDiv({ cls: "brewin-inventory-form" });
+    const date = field(grid, "When", { value: it.soldDate ?? today(), type: "date" });
+    const price = field(grid, "Sold for", { value: it.soldPrice != null ? String(it.soldPrice) : "", inputmode: "decimal", placeholder: "Leave empty if given away" });
+    const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
+    const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
+    const gone = row.createEl("button", { cls: "brewin-inventory-btn", text: "Gave away or lost" });
+    gone.addEventListener("click", async () => {
+      await this.plugin.store.update(it.path, { active: false, soldDate: null, soldPrice: null });
+      new Notice(`${it.name} marked as gone.`);
+      this.close();
+    });
+    const sold = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Sold" });
+    sold.addEventListener("click", async () => {
+      const p = price.value.trim() ? toNumber(price.value) : null;
+      if (price.value.trim() && p === null) return void error.setText("The price should be a number, like 24.99.");
+      if (p === null) return void error.setText("Enter what it sold for, or choose “Gave away or lost”.");
+      await this.plugin.store.update(it.path, { active: false, soldDate: date.value || today(), soldPrice: p });
+      new Notice(`${it.name} marked as sold.`);
+      this.close();
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+/** Moves one item, or renames/moves a whole place (everything in it goes too). */
+export class PlaceModal extends Modal {
+  constructor(app: App, private plugin: BrewinInventoryPlugin, private target: { item: Item } | { path: string[] }) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    const items = this.plugin.store.items();
+    contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    const isItem = "item" in this.target;
+    const t = this.target;
+    this.titleEl.setText(isItem ? `Move ${(t as { item: Item }).item.name}` : `Rename or move ${(t as { path: string[] }).path.join(" › ")}`);
+    if (!isItem) {
+      contentEl.createEl("p", {
+        cls: "brewin-inventory-sub",
+        text: "Everything in this place moves with it. Type a new path to nest it, e.g. Bedroom/Wardrobe.",
+      });
+    }
+    const input = field(contentEl, isItem ? "Place" : "New path", {
+      value: isItem ? (t as { item: Item }).item.placeRaw ?? "" : (t as { path: string[] }).path.join("/"),
+      placeholder: "Room/Shelf",
+      suggest: () => (isItem ? placeChoices(items, (t as { item: Item }).item) : placePaths(items).map((p) => ({ text: p.replace(/\//g, " › "), value: p }))),
+    });
+    const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
+    const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
+    const ok = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Move" });
+    ok.addEventListener("click", async () => {
+      const next = parsePlace(input.value);
+      try {
+        if (isItem) {
+          const it = (t as { item: Item }).item;
+          if (next.kind === "inside" && next.item.toLowerCase() === it.name.toLowerCase()) return void error.setText("Something can't be inside itself.");
+          await this.plugin.store.update(it.path, { place: next });
+          new Notice(`${it.name} → ${formatPlace(next).replace(/\//g, " › ") || "no place"}`);
+        } else {
+          if (next.kind !== "path") return void error.setText("A place needs a path, like Bedroom/Wardrobe.");
+          const n = await this.plugin.store.movePlace((t as { path: string[] }).path, next.segments);
+          new Notice(`Moved ${n} item${n === 1 ? "" : "s"} to ${next.segments.join(" › ")}.`);
+        }
+        this.close();
+      } catch (e) {
+        error.setText((e as Error).message);
+      }
+    });
+    window.setTimeout(() => input.focus(), 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+/** "Where is…?": type part of a name, see where it is. */
+export class WhereIsModal extends FuzzySuggestModal<Item> {
+  private index: Map<string, Item>;
+  constructor(app: App, private plugin: BrewinInventoryPlugin, private items: Item[]) {
+    super(app);
+    this.index = byName(items);
+    this.setPlaceholder("Where is…");
+  }
+  getItems(): Item[] {
+    return this.items.filter((i) => statusOf(i) === "owned");
+  }
+  getItemText(i: Item): string {
+    return `${i.name} — ${locationLabel(locate(i, this.index)) || "no place yet"} · ${categoryLabel(i)}`;
+  }
+  onChooseItem(i: Item): void {
+    void this.plugin.openView({ find: i.path });
+  }
+}
+
+export const placeOfPath = (path: string[]): Place => ({ kind: "path", segments: path });
