@@ -2,14 +2,26 @@
 
 import { App, FuzzySuggestModal, Modal, Notice } from "obsidian";
 import { Item, categoryLabel, money, statusOf, toNumber } from "./items";
+import { attachFile } from "./attach";
+import { DeadlineKind, reminderTask } from "./deadlines";
+import { borrowers } from "./lending";
+import { categorySuggester } from "./suggest";
+
+type PlannerApi = { version?: number; addTask: (t: { title: string; scheduled: string | null; due?: string | null; body?: string }) => Promise<string> };
+/** Brewin Planner's api, when it's on and new enough to make tasks for other plugins. */
+export function plannerApi(app: App): PlannerApi | null {
+  const p = (app as unknown as { plugins?: { plugins?: Record<string, { api?: Partial<PlannerApi> }> } }).plugins?.plugins?.["brewin-tasks"];
+  const api = p?.api;
+  return api?.version === 1 && typeof api.addTask === "function" ? (api as PlannerApi) : null;
+}
 import { Place, byName, formatPlace, locate, locationLabel, parsePlace, placePaths } from "./places";
 import type { ItemPatch } from "./store";
 import type BrewinInventoryPlugin from "./main";
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => window.moment().format("YYYY-MM-DD");
 
 /** A labelled field. `suggest` gives tap-to-fill chips that narrow as you type. */
-function field(
+export function field(
   parent: HTMLElement,
   label: string,
   opts: { value?: string; type?: string; inputmode?: string; placeholder?: string; multi?: boolean; suggest?: () => { text: string; value: string }[] },
@@ -49,11 +61,18 @@ function field(
   return input;
 }
 
-const categoryPaths = (items: Item[]): string[] => {
+export const categoryPaths = (items: Item[]): string[] => {
   const out = new Set<string>();
   for (const i of items) for (let n = 1; n <= i.category.length; n++) out.add(i.category.slice(0, n).join("/"));
   return [...out].sort((a, b) => a.localeCompare(b));
 };
+
+/** Category chips: the guesses from the name and brand first (★), then every category in use. */
+export function categoryChoices(items: Item[], name: string, brand: string | null, guess = true): { text: string; value: string }[] {
+  const guesses = guess && name.trim() ? categorySuggester(items)(name, brand) : [];
+  const all = categoryPaths(items).filter((c) => !guesses.includes(c));
+  return [...guesses.map((c) => ({ text: `★ ${c.replace(/\//g, " / ")}`, value: c })), ...all.map((c) => ({ text: c.replace(/\//g, " / "), value: c }))];
+}
 
 /** Places to pick from: every place path in use, and every owned item as something to be inside. */
 export function placeChoices(items: Item[], self?: Item): { text: string; value: string }[] {
@@ -69,7 +88,7 @@ export function placeChoices(items: Item[], self?: Item): { text: string; value:
  * A button that starts async work. The promise is handled here rather than handed to the DOM, and a
  * failure is shown in the dialog's error line instead of disappearing.
  */
-function onClickAsync(button: HTMLElement, error: HTMLElement, work: () => Promise<void>): void {
+export function onClickAsync(button: HTMLElement, error: HTMLElement, work: () => Promise<void>): void {
   button.addEventListener("click", () => {
     work().catch((e: unknown) => error.setText(e instanceof Error ? e.message : String(e)));
   });
@@ -85,14 +104,18 @@ export class ItemModal extends Modal {
     const items = this.plugin.store.items();
     const it = this.item;
     contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.modalEl.addClass("brewin-inventory-window");
     this.titleEl.setText(it ? `Edit ${it.name}` : "Add an item");
     const grid = contentEl.createDiv({ cls: "brewin-inventory-form" });
     const name = field(grid, "Name", { value: it?.name, placeholder: "What it is" });
     name.parentElement?.addClass("is-wide");
+    // Set once the Brand field exists; the category chips can draw before that (an item with a category).
+    let brandValue = (): string | null => it?.brand ?? null;
     const category = field(grid, "Category", {
       value: it ? it.category.join("/") : "",
       placeholder: "Tech/Device",
-      suggest: () => categoryPaths(items).map((c) => ({ text: c.replace(/\//g, " / "), value: c })),
+      // Read when the chips are drawn, so the guesses follow what's typed in Name and Brand.
+      suggest: () => categoryChoices(items, name.value, brandValue(), this.plugin.settings.guessesOn),
     });
     const place = field(grid, "Place", {
       value: it ? it.placeRaw ?? "" : this.preset.place ?? "",
@@ -105,15 +128,58 @@ export class ItemModal extends Modal {
     // The rest is folded away on a new item, and open on one that already has any of it.
     const more = contentEl.createEl("details", { cls: "brewin-inventory-more" });
     more.createEl("summary", { text: "More details" });
-    if (it && [it.brand, it.model, it.retailer, it.serial, it.warranty, it.comments].some(Boolean)) more.open = true;
+    if (it && [it.brand, it.model, it.retailer, it.serial, it.warranty, it.returnBy, it.comments, it.photo, it.receipt].some(Boolean)) more.open = true;
     const extra = more.createDiv({ cls: "brewin-inventory-form" });
     const brand = field(extra, "Brand", { value: it?.brand ?? "" });
+    brandValue = () => brand.value.trim() || null;
     const model = field(extra, "Model", { value: it?.model ?? "" });
     const retailer = field(extra, "Bought from", { value: it?.retailer ?? "" });
     const serial = field(extra, "Serial number", { value: it?.serial ?? "" });
     const warranty = field(extra, "Warranty until", { value: it?.warranty ?? "", type: "date" });
+    const cfg = this.plugin.settings;
+    const returnBy = cfg.deadlinesOn ? field(extra, "Return by", { value: it?.returnBy ?? "", type: "date" }) : null;
+    // A new or changed date can become a Brewin Planner task, shown a few days before it.
+    const planner = cfg.deadlinesOn && cfg.remindOn ? plannerApi(this.app) : null;
+    let remind: HTMLInputElement | null = null;
+    if (planner) {
+      const lab = extra.createEl("label", { cls: "brewin-inventory-check is-wide" });
+      remind = lab.createEl("input", { type: "checkbox" });
+      remind.checked = true;
+      lab.createSpan({ text: "Remind me in Brewin Planner when a new return or warranty date is near" });
+    }
     const comments = field(extra, "Comments", { value: it?.comments ?? "", multi: true });
     comments.parentElement?.addClass("is-wide");
+    // A photo and a receipt: a [[link]] or web address typed in, or a file chosen here (the phone's
+    // camera is offered for the photo), saved where the vault keeps attachments.
+    const fileField = (label: string, value: string | null, accept: string, suffix: string, camera: boolean) => {
+      const input = field(extra, label, { value: value ?? "", placeholder: "[[file]] or https://…" }) as HTMLInputElement;
+      const wrap = input.parentElement!;
+      wrap.addClass("is-wide");
+      const pickRow = wrap.createDiv({ cls: "brewin-inventory-row" });
+      const picker = pickRow.createEl("input", { type: "file", cls: "brewin-inventory-file", attr: { accept, "aria-label": `Choose a file for ${label.toLowerCase()}` } });
+      if (camera) picker.setAttr("capture", "environment");
+      const btn = pickRow.createEl("button", { cls: "brewin-inventory-btn", text: camera ? "📷 Take or choose" : "📎 Choose a file" });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        picker.click();
+      });
+      picker.addEventListener("change", () => {
+        const f = picker.files?.[0];
+        if (!f) return;
+        btn.disabled = true;
+        const base = `${name.value.trim() || "Item"} ${suffix}`;
+        attachFile(this.app, f, base, it?.path ?? `${this.plugin.store.folder}/${base}.md`)
+          .then((link) => {
+            input.value = link;
+            btn.setText(`✓ ${link.slice(2, -2)}`);
+          })
+          .catch((err: unknown) => error.setText(err instanceof Error ? err.message : String(err)))
+          .finally(() => (btn.disabled = false));
+      });
+      return input;
+    };
+    const photo = this.plugin.settings.photosOn ? fileField("Photo", it?.photo ?? null, "image/*", "photo", true) : null;
+    const receipt = this.plugin.settings.photosOn ? fileField("Receipt", it?.receipt ?? null, "image/*,application/pdf", "receipt", false) : null;
     const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
 
     const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
@@ -138,7 +204,9 @@ export class ItemModal extends Modal {
         retailer: text(retailer),
         serial: text(serial),
         warranty: text(warranty),
+        ...(returnBy ? { returnBy: text(returnBy) } : {}),
         comments: text(comments),
+        ...(photo && receipt ? { photo: text(photo), receipt: text(receipt) } : {}),
       };
       try {
         save.disabled = true;
@@ -149,7 +217,16 @@ export class ItemModal extends Modal {
         } else {
           await this.plugin.store.create(patch.name!, patch, items);
         }
-        new Notice(it ? `Saved ${patch.name}.` : `Added ${patch.name}.`);
+        let made = 0;
+        if (planner && remind?.checked) {
+          const now = today();
+          for (const [kind, date, was] of [["return", patch.returnBy, it?.returnBy], ["warranty", patch.warranty, it?.warranty]] as [DeadlineKind, string | null | undefined, string | null | undefined][]) {
+            if (!date || date === was || date < now) continue;
+            await planner.addTask(reminderTask(patch.name!, kind, date, now, kind === "return" ? cfg.returnLead : cfg.warrantyLead));
+            made++;
+          }
+        }
+        new Notice(`${it ? `Saved ${patch.name}` : `Added ${patch.name}`}${made ? `, with ${made === 1 ? "a reminder" : `${made} reminders`} in Brewin Planner` : ""}.`);
         this.close();
       } catch (e) {
         save.disabled = false;
@@ -173,6 +250,7 @@ export class SoldModal extends Modal {
     const { contentEl } = this;
     const it = this.item;
     contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.modalEl.addClass("brewin-inventory-window");
     this.titleEl.setText(`${it.name} is gone`);
     const cur = this.plugin.settings.currency;
     contentEl.createEl("p", {
@@ -206,6 +284,45 @@ export class SoldModal extends Modal {
   }
 }
 
+/** Lend something: to whom, and since when. */
+export class LendModal extends Modal {
+  constructor(app: App, private plugin: BrewinInventoryPlugin, private item: Item) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    const it = this.item;
+    contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.modalEl.addClass("brewin-inventory-window");
+    this.titleEl.setText(`Lend ${it.name}`);
+    const items = this.plugin.store.items();
+    const grid = contentEl.createDiv({ cls: "brewin-inventory-form" });
+    const who = field(grid, "To", {
+      value: it.lentToRaw ?? "",
+      placeholder: "A name, or [[their note]]",
+      suggest: () => borrowers(items).map((b) => ({ text: b.replace(/^\[\[(?:.*\/)?([^\]|]*)(?:\|[^\]]*)?\]\]$/, "$1"), value: b })),
+    });
+    const when = field(grid, "Since", { value: it.lentDate ?? today(), type: "date" });
+    const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
+    const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
+    row.createEl("button", { cls: "brewin-inventory-btn", text: "Cancel" }).addEventListener("click", () => this.close());
+    const ok = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Lend" });
+    onClickAsync(ok, error, async () => {
+      const to = who.value.trim();
+      if (!to) return void error.setText("Who's borrowing it?");
+      await this.plugin.store.update(it.path, { lentTo: to, lentDate: when.value || today() });
+      new Notice(`${it.name} lent to ${to.replace(/^\[\[(?:.*\/)?([^\]|]*)(?:\|[^\]]*)?\]\]$/, "$1")}.`);
+      this.close();
+    });
+    window.setTimeout(() => who.focus(), 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
 /** Moves one item, or renames/moves a whole place (everything in it goes too). */
 export class PlaceModal extends Modal {
   constructor(app: App, private plugin: BrewinInventoryPlugin, private target: { item: Item } | { path: string[] }) {
@@ -216,6 +333,7 @@ export class PlaceModal extends Modal {
     const { contentEl } = this;
     const items = this.plugin.store.items();
     contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.modalEl.addClass("brewin-inventory-window");
     const isItem = "item" in this.target;
     const t = this.target;
     this.titleEl.setText(isItem ? `Move ${(t as { item: Item }).item.name}` : `Rename or move ${(t as { path: string[] }).path.join(" › ")}`);

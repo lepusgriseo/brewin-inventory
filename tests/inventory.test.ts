@@ -163,3 +163,23 @@ test("a new note's properties are written the way the vault writes them", async 
   );
   assert.equal(yaml({ tags: [] }), "tags:\n");
 });
+
+test("photo and receipt references", async () => {
+  const { fileRef, refTarget, isImageRef } = await import("../src/items.ts");
+  assert.equal(fileRef("![[Kettle.jpg]]"), "[[Kettle.jpg]]");
+  assert.equal(fileRef(["[[a.png]]", "[[b.png]]"]), "[[a.png]]");
+  assert.equal(fileRef(""), null);
+  assert.deepEqual(refTarget("[[Receipts/Kettle receipt.pdf|receipt]]"), { kind: "link", path: "Receipts/Kettle receipt.pdf" });
+  assert.deepEqual(refTarget("https://example.com/r.png?x=1"), { kind: "url", url: "https://example.com/r.png?x=1" });
+  assert.ok(isImageRef("[[Kettle.JPG]]") && isImageRef("https://example.com/r.png?x=1"));
+  assert.ok(!isImageRef("[[Kettle receipt.pdf]]"));
+  const it = itemFromFrontmatter("Inv/K.md", "K", { tags: ["Inventory"], photo: "[[K.jpg]]", receipt: null }, "Inventory");
+  assert.equal(it.photo, "[[K.jpg]]");
+  assert.equal(it.receipt, null);
+});
+
+test("in the other folders only the tag makes an item", () => {
+  assert.ok(isItem({ tags: ["Book", "Inventory/Books"], place: "Lounge" }, "Inventory", true));
+  assert.ok(!isItem({ tags: ["Book"], place: "Lounge", "bought price": 9 }, "Inventory", true));
+  assert.ok(isItem({ tags: ["Book"], place: "Lounge" }, "Inventory"));
+});

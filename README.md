@@ -1,60 +1,195 @@
 # Brewin Inventory
 
-The things you own, where they are, and what they cost. Every item is an ordinary note with properties.
-The plugin reads them and gives you three tabs:
+The things you own, where they are and what they cost. Every item is an ordinary note with
+properties, and the plugin gives you the lists, places and totals.
 
-- **Items**: search by name, brand, place, serial or comment. Filter Owned / Sold / Gone, by category or room, or by **Missing details** (no price, place or date bought). Tap a card for its details and Edit · Move · Sold or gone · Note.
-- **Places**: rooms, places inside rooms, and items inside other items (the 📦 rows), with counts and value. From a room's ⋯ menu you can **Rename or move** it (everything in it moves too), or add an item there.
-- **Spending**: what you spent, what came back from sales and the net cost. Below that, bars by category (tap for sub-categories), by place and by year (tap for months), and the list of sales. **Owned now** limits it to what you still have.
+---
 
-Commands: **Open Inventory**, **Add an item**, **Where is…?** The package icon in the ribbon opens the view.
+## At a glance
 
-## The notes
+- [**Items**](#items): search and filter everything you own, sold or gave away.
+- [**Places**](#places): rooms, places inside rooms, and things inside other things.
+- [**Spending**](#spending): what you spent, what came back from sales and the net cost.
+- [**Quick add**](#quick-add): a photo, a name and a place, for walking round with a phone.
+- [**Warranty and returns**](#warranty-and-returns): the dates coming up, with reminders.
+- [**Lending**](#lending): who has what, and since when.
+- [**Insurance report**](#insurance-report): value by room, as a note or a spreadsheet.
+- [**Moving house**](#moving-house): pack boxes, print labels, unpack into rooms.
+- [**Undo**](#undo) for every change.
 
-Any note in the items folder (subfolders included) is an item if it has the item tag or one of the item properties.
+## Installing
+
+In Obsidian, go to *Settings → Community plugins → Browse*, search for **Brewin Inventory**, then
+install and enable it.
+
+To install by hand, copy `main.js`, `manifest.json` and `styles.css` from the latest release into
+`<vault>/.obsidian/plugins/brewin-inventory/`.
+
+## Getting started
+
+1. Open it from the package icon in the ribbon.
+2. Press the camera button and add a few things.
+3. Already have notes about your things? Point *Settings → Where the items are* at their folder.
+
+---
+
+## Features in more detail
+
+Each section says what the feature is for. Open **More** for the details.
+
+### Items
+
+Search by name, brand, place, serial or comment. Tap a card for its details and its buttons: edit,
+move, lend, sold or gone.
+
+<details><summary>More</summary>
+
+- Filter by Owned / Sold / Gone, category, room, **Lent out** or **Missing details** (no price, place,
+  category or date bought).
+- **Fill in one by one** steps through the items with missing details, asking only for what each lacks.
+
+</details>
+
+### Places
+
+Rooms, places inside rooms, and items inside other items (📦), with counts and value.
+
+<details><summary>More</summary>
+
+- A room's ⋯ menu renames or moves it, with everything in it, and adds an item there.
+- Put something inside another item and it follows that item when you move it.
+
+</details>
+
+### Spending
+
+Bars by category, place and year, the list of sales, and the net cost.
+
+<details><summary>More</summary>
+
+- Tap a category for its sub-categories, or a year for its months.
+- **Owned now** leaves out what you've sold or given away.
+
+</details>
+
+### Quick add
+
+Photo, name and place in one window. **Add another** keeps the place.
+
+<details><summary>More</summary>
+
+The category is guessed from your own items: a word or brand that only appears in one category points
+to it. There's no built-in list.
+
+</details>
+
+### Warranty and returns
+
+**Coming up** lists return and warranty dates in the next 60 days.
+
+<details><summary>More</summary>
+
+With [Brewin Planner](https://github.com/lepusgriseo/brewin-tasks) installed, a new date can become a
+task, shown a few days ahead. The days of notice are a setting.
+
+</details>
+
+### Lending
+
+Record who has something, and since when. The **Lent out** filter lists it all.
+
+### Insurance report
+
+A note of tables with value by room, or **Copy as CSV** for a spreadsheet.
+
+### Moving house
+
+An extra tab, off until you switch it on: boxes, what's in each, and the room each goes to.
+
+<details><summary>More</summary>
+
+- **Pack** things into a box, then **Unpack** the box into its room.
+- **Box labels** makes a note to print, one box per page.
+- A box is an item tagged `Inventory/Moving/Box`. Packing sets an item's place to `"[[Box 01]]"`.
+
+</details>
+
+### Undo
+
+↶, Ctrl/Cmd+Z in the view, or the command takes back the last change, including a room moved with
+everything in it. A note you've edited by hand since is left alone.
+
+---
+
+## Settings
+
+- **Where the items are:** the folder, the tag, and *Also read these folders*, where only notes with
+  the item tag count (such as [Brewin Library](https://github.com/lepusgriseo/brewin-library)'s books
+  folder).
+- **Money:** the currency symbol.
+- **Features**, each with a switch: moving, warranty and returns, lending, photos and receipts,
+  insurance report, category guesses. Switching one off hides it. Its properties stay in the notes.
+
+---
+
+## Reference
+
+### What's in an item note
+
+A note in the items folder is an item if it has the item tag or one of these properties.
+
+<details><summary>More</summary>
 
 ```yaml
 tags:
-  - Inventory/Tech/Device    # the category is what follows the tag: Tech / Device
+  - Inventory/Tech/Device    # the category follows the tag: Tech / Device
 quantity: 1
-bought date: 2024-03-02
+bought date: 2026-03-02
 bought price: 89.99          # each; the total is price × quantity
-sold date:                   # filled in by "Sold or gone"
+sold date:
 sold price:
 brand: "[[Peak Design]]"     # text or a link
-place: Bedroom/Wardrobe      # rooms and places, separated by /
+place: Bedroom/Wardrobe      # a path, or "[[Camera Bag]]" for inside another item
 active: true                 # false = given away or lost
 comments:
 ```
 
-**place** is either a path (`Office`, `Bedroom/Wardrobe/Top shelf`) or a link to another item: `"[[Camera Bag]]"` means *inside the camera bag*. The plugin follows the link to where that item is, so moving the bag moves what's in it. Optional properties are `model`, `serial`, `retailer`, `receipt`, `warranty until`, `color`, `size` and `material`.
+Written only when filled in:
 
-New items get the same properties, in the same order, and go in the folder where most items of their category already are. The folder's own note (`Inventory/Inventory.md`) is its hub and is never counted as an item.
+| Property | Holds |
+| --- | --- |
+| `model`, `serial`, `retailer`, `color`, `size`, `material` | details shown on the card |
+| `photo`, `receipt` | `"[[file]]"` or a web address |
+| `warranty until`, `return by` | dates |
+| `lent to`, `lent date` | who has it, and since when |
+| `destination` | a moving box's room in the new home |
 
-## Settings
+New items go in the folder where most items of their category already are. The folder's own note
+(`Inventory/Inventory.md`) is never counted as an item.
 
-- **Items folder**: where the item notes live (default `Inventory`).
-- **Item tag**: default `Inventory`. Its sub-tags are the categories.
-- **Currency symbol**: default `£`.
+</details>
 
-## Vault access
+### Commands
 
-Inventory reads only the notes in its items folder, by walking that folder; it never lists the rest
-of the vault.
+Open Inventory · Add an item · Quick add: photo, name and place · Where is…? · Undo the last change
 
-## Installing
+### Network use
 
-In Obsidian, open *Settings → Community plugins → Browse* and search for **Brewin Inventory**. Until it
-is listed there, install it from this repository with [BRAT](https://github.com/TfTHacker/obsidian42-brat),
-or copy `main.js`, `manifest.json` and `styles.css` from the latest release into
-`<vault>/.obsidian/plugins/brewin-inventory/` and enable it.
+The plugin fetches nothing itself. If you set a photo as a web address, Obsidian loads it from there.
 
-## Building
+### Vault access
 
-```sh
+It reads only the items folder and any folders you add. It writes item notes, the photos and
+receipts you choose (saved with your attachments), and `Moving/Box labels.md` and
+`Insurance report.md` when you ask for them. Reminders are handed to Brewin Planner, which writes the
+task.
+
+### Building
+
+```bash
 npm install
-npm test        # the pure logic: reading items, places, spending, YAML
-npm run build   # type-checks, then bundles main.js
+npm test
+npm run build
 ```
 
-`src/items.ts`, `src/places.ts`, `src/spending.ts` and `src/yaml.ts` are pure and tested. `src/store.ts` reads and writes the notes; the view and dialogs are in `src/view.ts` and `src/modals.ts`.
+MIT licensed.

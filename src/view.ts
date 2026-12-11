@@ -2,16 +2,24 @@
 // places and the items that hold other items; Spending is where the money went, by category, place and
 // time, and what came back from selling.
 
-import { App, ItemView, Menu, TAbstractFile, TFile, WorkspaceLeaf, setIcon } from "obsidian";
-import { Item, categoryLabel, money, spentOn, statusOf, topCategory } from "./items";
+import { App, ItemView, Menu, Notice, TAbstractFile, TFile, WorkspaceLeaf, normalizePath, setIcon } from "obsidian";
+import { insuranceCsv, insuranceNote, insuranceRooms } from "./insurance";
+import { Item, MISSING_LABEL, categoryLabel, isImageRef, missingFields, money, spentOn, statusOf, topCategory } from "./items";
+import { FillModal } from "./fillModal";
+import { QuickAddModal } from "./quickAdd";
+import { openRef, refSrc } from "./attach";
+import { daysBetween, deadlineText, upcoming, whenText } from "./deadlines";
 import { PlaceNode, byName, locate, locationLabel, placeTree } from "./places";
 import { Bar, byCategory, byPlace, byYear, sales, totals } from "./spending";
-import { ItemModal, PlaceModal, SoldModal } from "./modals";
+import { ItemModal, LendModal, PlaceModal, SoldModal } from "./modals";
+import { isLent, lentOut, lentText } from "./lending";
+import { BoxPicker, renderMoving } from "./movingTab";
+import { isBox } from "./moving";
 import type BrewinInventoryPlugin from "./main";
 
 export const VIEW_TYPE = "brewin-inventory";
 
-type Tab = "items" | "places" | "spending";
+type Tab = "items" | "places" | "spending" | "moving";
 type StatusFilter = "owned" | "sold" | "gone" | "all";
 type Sort = "name" | "price" | "newest";
 
@@ -19,11 +27,33 @@ const TAB_KEY = "brewin-inventory:tab";
 // The open tab is remembered per device and vault, in Obsidian's own local storage.
 const loadTab = (app: App): Tab => {
   const v = app.loadLocalStorage(TAB_KEY) as unknown;
-  return v === "places" || v === "spending" ? v : "items";
+  return v === "places" || v === "spending" || v === "moving" ? v : "items";
 };
 const saveTab = (app: App, t: Tab) => {
   app.saveLocalStorage(TAB_KEY, t);
 };
+
+const todayISO = () => window.moment().format("YYYY-MM-DD");
+/** " · in 12 days" for a date ahead, " · passed" for one behind. */
+const dueIn = (iso: string): string => {
+  const d = daysBetween(todayISO(), iso);
+  return d < 0 ? " · passed" : ` · ${whenText(d)}`;
+};
+
+/** A first-use card: what the thing is, in a few numbered lines, and what to do next. */
+function teach(parent: HTMLElement, title: string, steps: [string, string][], actions: [string, () => void, boolean?][]): void {
+  const card = parent.createDiv({ cls: "brewin-inventory-teach" });
+  card.createDiv({ cls: "brewin-inventory-teach-title", text: title });
+  const ol = card.createEl("ol", { cls: "brewin-inventory-teach-steps" });
+  for (const [head, text] of steps) {
+    const li = ol.createEl("li");
+    li.createEl("strong", { text: head });
+    li.createSpan({ text: ` ${text}` });
+  }
+  if (!actions.length) return;
+  const row = card.createDiv({ cls: "brewin-inventory-row" });
+  for (const [label, fn, cta] of actions) row.createEl("button", { cls: `brewin-inventory-btn${cta ? " mod-cta" : ""}`, text: label }).addEventListener("click", fn);
+}
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -34,6 +64,7 @@ export class InventoryView extends ItemView {
   private category = "";
   private room = "";
   private needs = false;
+  private lent = false;
   private sort: Sort = "name";
   private expanded: string | null = null;
   private openNodes = new Set<string>();
@@ -63,6 +94,16 @@ export class InventoryView extends ItemView {
       if (this.plugin.store.inFolder(f.path)) this.renderSoon();
     };
     this.registerEvent(this.app.metadataCache.on("changed", touch));
+    // Focusable, so a click anywhere in it lets the keys below reach it.
+    this.contentEl.setAttr("tabindex", "-1");
+    // Ctrl/Cmd+Z in the view undoes the plugin's last change; in a text box it stays the box's own.
+    this.registerDomEvent(this.contentEl, "keydown", (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "z" || !(e.ctrlKey || e.metaKey) || e.shiftKey) return;
+      const t = e.target as HTMLElement;
+      if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable) return;
+      e.preventDefault();
+      void this.plugin.undo();
+    });
     this.registerEvent(this.app.vault.on("delete", touch));
     this.registerEvent(this.app.vault.on("rename", (f, old) => (this.plugin.store.inFolder(f.path) || this.plugin.store.inFolder(old)) && this.renderSoon()));
     this.render();
@@ -81,7 +122,7 @@ export class InventoryView extends ItemView {
     this.query = it.name;
     this.status = "all";
     this.category = this.room = "";
-    this.needs = false;
+    this.needs = this.lent = false;
     this.expanded = path;
     this.render();
   }
@@ -112,11 +153,24 @@ export class InventoryView extends ItemView {
     const titles = head.createDiv({ cls: "brewin-inventory-titles" });
     titles.createDiv({ cls: "brewin-inventory-title", text: "Inventory" });
     titles.createDiv({ cls: "brewin-inventory-sub", text: `${money(t.spent, this.cur)} spent · ${plural(t.owned, "item")} owned` });
+    const undoLabel = this.plugin.store.undoLabel();
+    if (undoLabel) {
+      const u = head.createEl("button", { cls: "clickable-icon brewin-inventory-icon-btn brewin-inventory-undo", attr: { "aria-label": `Undo ${undoLabel}`, title: `Undo ${undoLabel} (Ctrl/Cmd+Z)` } });
+      setIcon(u, "undo-2");
+      u.addEventListener("click", () => void this.plugin.undo());
+    }
+    const quick = head.createEl("button", { cls: "brewin-inventory-btn", attr: { "aria-label": this.plugin.settings.photosOn ? "Quick add: photo, name and place" : "Quick add: name and place" } });
+    setIcon(quick.createSpan({ cls: "brewin-inventory-btn-icon" }), this.plugin.settings.photosOn ? "camera" : "zap");
+    quick.createSpan({ cls: "brewin-inventory-quick-label", text: "Quick" });
+    quick.addEventListener("click", () => new QuickAddModal(this.app, this.plugin).open());
     const add = head.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "＋ Add" });
     add.addEventListener("click", () => new ItemModal(this.app, this.plugin, null).open());
 
     const tabs = root.createDiv({ cls: "brewin-inventory-tabs", attr: { role: "tablist" } });
-    for (const [id, label] of [["items", "Items"], ["places", "Places"], ["spending", "Spending"]] as [Tab, string][]) {
+    const tabList: [Tab, string][] = [["items", "Items"], ["places", "Places"], ["spending", "Spending"]];
+    if (this.plugin.settings.moving) tabList.push(["moving", "Moving"]);
+    if (!tabList.some(([id]) => id === this.tab)) this.tab = "items";
+    for (const [id, label] of tabList) {
       const b = tabs.createEl("button", {
         cls: `brewin-inventory-tab${this.tab === id ? " is-active" : ""}`,
         text: label,
@@ -129,15 +183,26 @@ export class InventoryView extends ItemView {
       });
     }
 
-    if (!items.length) {
-      const empty = root.createDiv({ cls: "brewin-inventory-empty" });
-      empty.createEl("p", { text: `No items in ${this.plugin.store.folder} yet.` });
-      empty.createEl("p", { text: "Add one, or change the items folder in the plugin's settings." });
+    if (!items.length && this.tab !== "moving") {
+      teach(
+        root,
+        `Nothing in ${this.plugin.store.folder} yet`,
+        [
+          ["An item is a note.", `Each thing you own is a note in ${this.plugin.store.folder}, tagged ${this.plugin.store.prefix} (or ${this.plugin.store.prefix}/Tech/Device for a category), with what it cost and when you bought it.`],
+          ["A place is a path.", "Where it lives, written as place: Bedroom/Wardrobe. Rooms and the spots in them are made as you go."],
+          ["A container is an item.", "Things inside a bag or a box point at it, as place: [[Rucksack]]. Move the rucksack and they go with it."],
+        ],
+        [
+          ["＋ Add your first item", () => new ItemModal(this.app, this.plugin, null).open(), true],
+          ["Use another folder", () => this.openSettings()],
+        ],
+      );
       return;
     }
     const body = root.createDiv({ cls: "brewin-inventory-body" });
     if (this.tab === "items") this.renderItems(body, items, index);
     else if (this.tab === "places") this.renderPlaces(body, items, index);
+    else if (this.tab === "moving") renderMoving(body, this.plugin, items, (p) => this.find(p));
     else this.renderSpending(body, items, index);
   }
 
@@ -157,6 +222,19 @@ export class InventoryView extends ItemView {
       this.drawList(listEl, items, index);
     });
 
+    // Return and warranty dates in the next 60 days, soonest first.
+    const soon = this.plugin.settings.deadlinesOn ? upcoming(items, todayISO(), 60) : [];
+    if (soon.length) {
+      const strip = body.createDiv({ cls: "brewin-inventory-soon" });
+      strip.createDiv({ cls: "brewin-inventory-section-label", text: "Coming up" });
+      for (const d of soon.slice(0, 5)) {
+        const b = strip.createEl("button", { cls: `brewin-inventory-leaf${d.kind === "return" && d.days <= 3 ? " is-urgent" : ""}` });
+        b.createSpan({ cls: "brewin-inventory-leaf-name", text: deadlineText(d) });
+        b.createSpan({ cls: "brewin-inventory-leaf-price", text: d.date });
+        b.addEventListener("click", () => this.find(d.item.path));
+      }
+    }
+
     const chips = body.createDiv({ cls: "brewin-inventory-chips" });
     for (const [id, label] of [["owned", "Owned"], ["sold", "Sold"], ["gone", "Gone"], ["all", "All"]] as [StatusFilter, string][]) {
       const on = this.status === id;
@@ -175,6 +253,19 @@ export class InventoryView extends ItemView {
       this.needs = !this.needs;
       this.render();
     });
+    const out = this.plugin.settings.lendingOn ? lentOut(items).length : 0;
+    if (!this.plugin.settings.lendingOn) this.lent = false;
+    if (out || this.lent) {
+      const lent = chips.createEl("button", {
+        cls: `brewin-inventory-chip${this.lent ? " is-on" : ""}`,
+        text: `Lent out · ${out}`,
+        attr: { "aria-pressed": String(this.lent) },
+      });
+      lent.addEventListener("click", () => {
+        this.lent = !this.lent;
+        this.render();
+      });
+    }
 
     const selects = body.createDiv({ cls: "brewin-inventory-selects" });
     const select = (label: string, value: string, options: [string, string][], set: (v: string) => void) => {
@@ -203,7 +294,8 @@ export class InventoryView extends ItemView {
       if (this.category && topCategory(i) !== this.category) return false;
       const loc = locate(i, index);
       if (this.room === ":no-place" ? loc.places.length > 0 || loc.containers.length > 0 : this.room && loc.places[0] !== this.room) return false;
-      if (this.needs && !(i.price === null || i.place.kind === "none" || !i.bought)) return false;
+      if (this.lent && !isLent(i)) return false;
+      if (this.needs && !missingFields(i).length) return false;
       if (this.query) {
         const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
         const hay = [i.name, i.brand, i.model, categoryLabel(i), locationLabel(loc), i.comments, i.serial, i.retailer].filter(Boolean).join(" ").toLowerCase();
@@ -211,6 +303,11 @@ export class InventoryView extends ItemView {
       }
       return true;
     });
+    // What's out reads longest-gone first unless another order was chosen.
+    if (this.lent && this.sort === "name") {
+      const order = new Map(lentOut(out).map((i, n) => [i.path, n]));
+      out.sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0));
+    }
     if (this.sort === "price") out.sort((a, b) => (spentOn(b) ?? -1) - (spentOn(a) ?? -1) || a.name.localeCompare(b.name));
     else if (this.sort === "newest") out.sort((a, b) => (b.bought ?? "").localeCompare(a.bought ?? "") || a.name.localeCompare(b.name));
     return out;
@@ -220,9 +317,21 @@ export class InventoryView extends ItemView {
     listEl.empty();
     const shown = this.filtered(items, index);
     const sum = shown.reduce((s, i) => s + (spentOn(i) ?? 0), 0);
-    listEl.createDiv({ cls: "brewin-inventory-count", text: `${plural(shown.length, "item")} · ${money(sum, this.cur)}` });
+    const count = listEl.createDiv({ cls: "brewin-inventory-count brewin-inventory-row", text: `${plural(shown.length, "item")} · ${money(sum, this.cur)}` });
+    if (this.needs && shown.length) {
+      const fill = count.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Fill in one by one" });
+      fill.addEventListener("click", () => new FillModal(this.app, this.plugin, shown.map((i) => i.path)).open());
+    }
     if (!shown.length) {
-      listEl.createDiv({ cls: "brewin-inventory-empty", text: "Nothing matches." });
+      const empty = listEl.createDiv({ cls: "brewin-inventory-empty" });
+      empty.createEl("p", { text: this.needs ? "Nothing is missing details. 🎉" : "Nothing matches." });
+      const clear = empty.createEl("button", { cls: "brewin-inventory-btn", text: "Clear search and filters" });
+      clear.addEventListener("click", () => {
+        this.query = this.category = this.room = "";
+        this.needs = this.lent = false;
+        this.status = "owned";
+        this.render();
+      });
       return;
     }
     for (const it of shown) this.drawCard(listEl, it, index);
@@ -248,18 +357,30 @@ export class InventoryView extends ItemView {
         toggle();
       }
     });
-    const line = top.createDiv({ cls: "brewin-inventory-card-line" });
+    const cfg = this.plugin.settings;
+    const photoSrc = cfg.photosOn && it.photo && isImageRef(it.photo) ? refSrc(this.app, it.photo, it.path) : null;
+    if (photoSrc) {
+      card.addClass("has-photo");
+      top.createEl("img", { cls: "brewin-inventory-thumb", attr: { src: photoSrc, alt: "", loading: "lazy" } });
+    }
+    const text = photoSrc ? top.createDiv({ cls: "brewin-inventory-card-text" }) : top;
+    const line = text.createDiv({ cls: "brewin-inventory-card-line" });
     line.createSpan({ cls: "brewin-inventory-card-name", text: it.name });
     const spent = spentOn(it);
     line.createSpan({ cls: `brewin-inventory-card-price${spent === null ? " is-missing" : ""}`, text: spent === null ? "no price" : money(spent, this.cur) });
     const loc = locationLabel(locate(it, index));
     const meta = [categoryLabel(it), loc || "no place", it.bought ? it.bought.slice(0, 4) : ""].filter(Boolean).join(" · ");
-    const m = top.createDiv({ cls: "brewin-inventory-card-meta" });
+    const m = text.createDiv({ cls: "brewin-inventory-card-meta" });
     if (st !== "owned") m.createSpan({ cls: `brewin-inventory-badge is-${st}`, text: st === "sold" ? `Sold${it.soldPrice !== null ? ` ${money(it.soldPrice, this.cur)}` : ""}` : "Gone" });
+    if (cfg.lendingOn && isLent(it)) m.createSpan({ cls: "brewin-inventory-badge is-lent", text: lentText(it, todayISO()) });
     m.createSpan({ text: meta });
     if (it.quantity > 1) m.createSpan({ cls: "brewin-inventory-qty", text: `×${it.quantity}` });
 
     if (!open) return;
+    if (photoSrc) {
+      const big = card.createEl("img", { cls: "brewin-inventory-photo", attr: { src: photoSrc, alt: `Photo of ${it.name}` } });
+      big.addEventListener("click", () => it.photo && openRef(this.app, it.photo, it.path));
+    }
     const det = card.createDiv({ cls: "brewin-inventory-details" });
     const row = (k: string, v: string | null) => {
       if (!v) return;
@@ -272,10 +393,11 @@ export class InventoryView extends ItemView {
     row("Price each", it.price !== null && it.quantity > 1 ? money(it.price, this.cur) : null);
     row("Bought from", it.retailer);
     row("Serial", it.serial);
-    row("Warranty", it.warranty);
+    row("Warranty", it.warranty ? `${it.warranty}${cfg.deadlinesOn ? dueIn(it.warranty) : ""}` : null);
+    row("Return by", cfg.deadlinesOn && it.returnBy ? `${it.returnBy}${dueIn(it.returnBy)}` : null);
     row("Sold", it.soldDate ? `${it.soldDate}${it.soldPrice !== null ? ` for ${money(it.soldPrice, this.cur)}` : ""}` : null);
     row("Comments", it.comments);
-    const missing = [it.price === null ? "price" : "", it.place.kind === "none" ? "place" : "", !it.bought ? "date bought" : ""].filter(Boolean);
+    const missing = missingFields(it).map((m) => MISSING_LABEL[m]);
     if (missing.length && st === "owned") card.createDiv({ cls: "brewin-inventory-missing", text: `Missing: ${missing.join(", ")}` });
 
     const actions = card.createDiv({ cls: "brewin-inventory-row brewin-inventory-actions" });
@@ -291,8 +413,21 @@ export class InventoryView extends ItemView {
     };
     act("Edit", "pencil", () => new ItemModal(this.app, this.plugin, it).open());
     act("Move", "move", () => new PlaceModal(this.app, this.plugin, { item: it }).open());
+    if (this.plugin.settings.moving && st === "owned" && !isBox(it)) act("Pack", "package-plus", () => new BoxPicker(this.app, this.plugin, it, this.plugin.store.items()).open());
+    if (cfg.lendingOn && isLent(it)) act("Got it back", "undo-2", () => void this.plugin.store.update(it.path, { lentTo: null, lentDate: null }));
+    else if (cfg.lendingOn && st === "owned") act("Lend", "hand-helping", () => new LendModal(this.app, this.plugin, it).open());
     if (st === "owned") act("Sold or gone", "hand-coins", () => new SoldModal(this.app, this.plugin, it).open());
     else act("Owned again", "rotate-ccw", () => void this.plugin.store.update(it.path, { active: true, soldDate: null, soldPrice: null }));
+    if (cfg.photosOn && it.receipt) {
+      const r = it.receipt;
+      act("Receipt", "receipt", () => openRef(this.app, r, it.path));
+    }
+    if (cfg.photosOn && it.photo && !photoSrc) {
+      const ph = it.photo;
+      act("Photo", "image", () => openRef(this.app, ph, it.path));
+    }
+    const library = libraryApi(this.app);
+    if (library?.isBook?.(it.path)) act("Library", "library", () => void library.open?.(it.path));
     act("Note", "file-text", () => {
       const f = this.app.vault.getAbstractFileByPath(it.path);
       if (f instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(f);
@@ -304,6 +439,19 @@ export class InventoryView extends ItemView {
   private renderPlaces(body: HTMLElement, items: Item[], index: Map<string, Item>): void {
     const owned = items.filter((i) => statusOf(i) === "owned");
     const { roots, nowhere } = placeTree(owned, index);
+    if (!roots.length) {
+      teach(
+        body,
+        "No places yet",
+        [
+          ["Give a thing a place,", "like Bedroom/Wardrobe: the room first, then the spot in it. The tree here builds itself from those."],
+          ["Put things inside things.", "A charger in a rucksack has place: [[Rucksack]]; the rucksack has the room. Then it shows under the rucksack here."],
+        ],
+        nowhere.length ? [[`Give ${nowhere[0].name} a place`, () => new PlaceModal(this.app, this.plugin, { item: nowhere[0] }).open(), true]] : [],
+      );
+    } else if (!owned.some((i) => i.place.kind === "inside")) {
+      body.createDiv({ cls: "brewin-inventory-hint", text: "Tip: things can go inside other things. Set a charger's place to [[Rucksack]] and it moves when the rucksack does." });
+    }
     body.createDiv({
       cls: "brewin-inventory-hint",
       text: "Places come from each item's place. Rename or nest a place from its ⋯ menu and everything in it moves too.",
@@ -358,6 +506,7 @@ export class InventoryView extends ItemView {
         menu.addItem((m) => m.setTitle(`Show ${holder.name}`).setIcon("search").onClick(() => this.find(holder.path)));
       } else {
         menu.addItem((m) => m.setTitle("Add an item here").setIcon("plus").onClick(() => new ItemModal(this.app, this.plugin, null, { place: key }).open()));
+        menu.addItem((m) => m.setTitle("Quick add here").setIcon("camera").onClick(() => new QuickAddModal(this.app, this.plugin, key).open()));
         menu.addItem((m) => m.setTitle("Rename or move…").setIcon("pencil").onClick(() => new PlaceModal(this.app, this.plugin, { path: node.path }).open()));
       }
       menu.showAtMouseEvent(e);
@@ -389,6 +538,18 @@ export class InventoryView extends ItemView {
     }
 
     const t = totals(scoped);
+    if (!scoped.some((i) => i.price !== null)) {
+      teach(
+        body,
+        "No prices yet",
+        [
+          ["Add what you paid", "to an item (Edit, then Price each) and it shows here, by category, by room and by year."],
+          ["Several of a thing?", "Give the price of one and the quantity: the total is worked out."],
+        ],
+        [["Fill in prices one by one", () => this.showMissing(), true]],
+      );
+      return;
+    }
     const tiles = body.createDiv({ cls: "brewin-inventory-tiles" });
     const tile = (label: string, value: string, note?: string) => {
       const el = tiles.createDiv({ cls: "brewin-inventory-tile" });
@@ -406,15 +567,22 @@ export class InventoryView extends ItemView {
       const warn = body.createDiv({ cls: "brewin-inventory-missing brewin-inventory-row" });
       warn.createSpan({ text: `${plural(unpriced, "item has", "items have")} no price, so these totals are low.` });
       const show = warn.createEl("button", { cls: "brewin-inventory-btn", text: "Show them" });
-      show.addEventListener("click", () => {
-        this.tab = "items";
-        this.status = this.spendScope === "owned" ? "owned" : "all";
-        this.needs = true;
-        this.query = this.category = this.room = "";
-        saveTab(this.app, "items");
-        this.render();
-      });
+      show.addEventListener("click", () => this.showMissing(this.spendScope === "owned" ? "owned" : "all"));
     }
+
+    // The insurance report: what's owned now, room by room, as a note of tables or CSV to paste.
+    const report = (this.plugin.settings.insuranceOn ? body : createDiv()).createDiv({ cls: "brewin-inventory-row brewin-inventory-report" });
+    const btn = (label: string, icon: string, fn: () => Promise<void>) => {
+      const b = report.createEl("button", { cls: "brewin-inventory-btn" });
+      setIcon(b.createSpan({ cls: "brewin-inventory-btn-icon" }), icon);
+      b.createSpan({ text: label });
+      b.addEventListener("click", () => void fn().catch((e: unknown) => new Notice(e instanceof Error ? e.message : String(e))));
+    };
+    btn("Insurance report", "shield", () => this.writeInsurance(items, index));
+    btn("Copy as CSV", "copy", async () => {
+      await navigator.clipboard.writeText(insuranceCsv(insuranceRooms(items, index), index));
+      new Notice("Insurance table copied as CSV: paste it into a spreadsheet.");
+    });
 
     // Stacked on a phone, two columns in a wide pane (styles.css).
     const cols = body.createDiv({ cls: "brewin-inventory-sections" });
@@ -441,6 +609,34 @@ export class InventoryView extends ItemView {
         }
       }
     }
+  }
+
+  /** The Items tab, filtered to what's missing details. */
+  private showMissing(status: StatusFilter = "owned"): void {
+    this.tab = "items";
+    this.status = status;
+    this.needs = true;
+    this.lent = false;
+    this.query = this.category = this.room = "";
+    saveTab(this.app, "items");
+    this.render();
+  }
+
+  private openSettings(): void {
+    const s = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
+    s?.open();
+    s?.openTabById(this.plugin.manifest.id);
+  }
+
+  /** Writes (or rewrites) "Insurance report" in the items folder and opens it. */
+  private async writeInsurance(items: Item[], index: Map<string, Item>): Promise<void> {
+    const path = normalizePath(`${this.plugin.store.folder}/Insurance report.md`);
+    const text = insuranceNote(insuranceRooms(items, index), index, this.cur, todayISO());
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (f instanceof TFile) await this.app.vault.modify(f, text);
+    const file = f instanceof TFile ? f : await this.app.vault.create(path, text);
+    await this.app.workspace.getLeaf("tab").openFile(file, { state: { mode: "preview" } });
+    new Notice("Insurance report written. Export to PDF from its ⋯ menu to send it.");
   }
 
   private barSection(body: HTMLElement, title: string, id: string, bars: Bar[], note?: string): void {
@@ -489,4 +685,10 @@ export class InventoryView extends ItemView {
     };
     draw(sec, bars, 0, max);
   }
+}
+
+/** Brewin Library, when it's installed: a book item opens there, on its shelf. */
+function libraryApi(app: App): { isBook?: (path: string) => boolean; open?: (path?: string) => Promise<void> } | null {
+  const plugins = (app as unknown as { plugins?: { plugins?: Record<string, { api?: { isBook?: (path: string) => boolean; open?: (path?: string) => Promise<void> } }> } }).plugins?.plugins;
+  return plugins?.["brewin-library"]?.api ?? null;
 }

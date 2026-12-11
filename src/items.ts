@@ -22,9 +22,20 @@ export interface Item {
   retailer: string | null;
   serial: string | null;
   warranty: string | null;
+  /** The last day it can be sent back to the shop (`return by`). */
+  returnBy: string | null;
   comments: string | null;
   place: Place;
   placeRaw: string | null;
+  /** A picture of it and its receipt: a `[[file]]` link or a web address, as written. */
+  photo: string | null;
+  receipt: string | null;
+  /** Lent out: to whom (a [[link]] shows its name; `lentToRaw` keeps the link) and since when. */
+  lentTo: string | null;
+  lentToRaw: string | null;
+  lentDate: string | null;
+  /** For a moving box: the room it goes to in the new home (`destination`). */
+  destination: string | null;
 }
 
 export type Status = "owned" | "sold" | "gone";
@@ -32,7 +43,7 @@ export type Status = "owned" | "sold" | "gone";
 /** The properties an item note keeps, in the order a new note gets them. */
 export const ITEM_KEYS = [
   "quantity", "bought date", "bought price", "sold date", "sold price", "brand", "model", "serial", "retailer",
-  "receipt", "warranty until", "color", "size", "material", "place", "active", "comments",
+  "photo", "receipt", "warranty until", "return by", "lent to", "lent date", "color", "size", "material", "place", "destination", "active", "comments",
 ] as const;
 
 /** Keys that mark a note in the items folder as an item even without the tag. */
@@ -87,12 +98,16 @@ export function categoryOf(fm: FM, prefix: string): string[] {
   return [];
 }
 
-/** A note in the items folder is an item if it has the tag, or the properties items have. */
-export function isItem(fm: FM, prefix: string): boolean {
+/**
+ * A note in the items folder is an item if it has the tag, or the properties items have. In the other
+ * folders Inventory also reads (`tagOnly`), only the tag counts: those notes are something else first
+ * (a book, say) and the tag is what says they're also a thing you own.
+ */
+export function isItem(fm: FM, prefix: string, tagOnly = false): boolean {
   if (!fm) return false;
   const p = prefix.toLowerCase();
   if (tagsOf(fm).some((t) => t.toLowerCase() === p || t.toLowerCase().startsWith(p + "/"))) return true;
-  return ITEM_HINTS.some((k) => get(fm, k) !== undefined);
+  return !tagOnly && ITEM_HINTS.some((k) => get(fm, k) !== undefined);
 }
 
 export function itemFromFrontmatter(path: string, name: string, fm: FM, prefix: string): Item {
@@ -115,10 +130,54 @@ export function itemFromFrontmatter(path: string, name: string, fm: FM, prefix: 
     retailer: plain(get(fm, "retailer")),
     serial: plain(get(fm, "serial")),
     warranty: toISO(get(fm, "warranty until")),
+    returnBy: toISO(get(fm, "return by")),
+    lentTo: plain(get(fm, "lent to")),
+    lentToRaw: fileRef(get(fm, "lent to")),
+    lentDate: toISO(get(fm, "lent date")),
     comments: plain(get(fm, "comments")),
     place: parsePlace(raw),
     placeRaw: raw,
+    destination: plain(get(fm, "destination")),
+    photo: fileRef(get(fm, "photo")),
+    receipt: fileRef(get(fm, "receipt")),
   };
+}
+
+/** A file property as written, kept whole: `[[x.jpg]]`, `![[x.jpg]]`, a path or a URL. Lists use their first. */
+export function fileRef(v: unknown): string | null {
+  const first: unknown = Array.isArray(v) ? (v as unknown[])[0] : v;
+  if (typeof first !== "string") return null;
+  const s = first.trim().replace(/^!(?=\[\[)/, "");
+  return s || null;
+}
+
+/** What a file property points at: a vault link target or a web address. */
+export function refTarget(ref: string): { kind: "link"; path: string } | { kind: "url"; url: string } | null {
+  const s = ref.trim();
+  if (/^https?:\/\//i.test(s)) return { kind: "url", url: s };
+  const m = /^\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]$/.exec(s);
+  const path = (m ? m[1] : s).trim();
+  return path ? { kind: "link", path } : null;
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|bmp|svg|heic)$/i;
+/** Whether a file property names a picture (by its extension), so the card can show it. */
+export const isImageRef = (ref: string): boolean => {
+  const t = refTarget(ref);
+  return !!t && IMAGE.test(t.kind === "url" ? t.url.split(/[?#]/)[0] : t.path);
+};
+
+export type Missing = "price" | "place" | "category" | "bought";
+export const MISSING_LABEL: Record<Missing, string> = { price: "price", place: "place", category: "category", bought: "date bought" };
+
+/** What an item still lacks, in the order the fill-in window asks. */
+export function missingFields(item: Item): Missing[] {
+  const out: Missing[] = [];
+  if (item.price === null) out.push("price");
+  if (item.place.kind === "none") out.push("place");
+  if (!item.category.length) out.push("category");
+  if (!item.bought) out.push("bought");
+  return out;
 }
 
 export function statusOf(item: Item): Status {
@@ -137,7 +196,7 @@ export const topCategory = (item: Item): string => item.category[0] ?? "Uncatego
 export function matches(item: Item, query: string, locationLabel = ""): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [item.name, item.brand, item.model, categoryLabel(item), locationLabel, item.comments, item.serial, item.retailer]
+  const hay = [item.name, item.lentTo, item.brand, item.model, categoryLabel(item), locationLabel, item.comments, item.serial, item.retailer]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();

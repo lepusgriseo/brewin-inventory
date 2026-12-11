@@ -288,3 +288,67 @@ body.is-phone.is-floating-nav {
 body.is-phone .workspace-leaf-content .view-content.brewin-inventory {
   padding-bottom: calc(var(--brewin-inventory-navbar-room) + max(32px, var(--safe-area-inset-bottom, 0px)));
 }
+
+/* ── Moving ─────────────────────────────────────────────────────────────── */
+.brewin-inventory-moving-bar { margin: 0 0 10px; }
+.brewin-inventory-box-room { font-weight: 600; white-space: nowrap; }
+.brewin-inventory-box-room.is-missing { color: var(--text-faint); font-style: italic; font-weight: 400; font-size: var(--font-ui-smaller); }
+.brewin-inventory-box-top { cursor: default; }
+
+/* The box labels note: big enough to read across a room, one box per printed page. */
+.brewin-inventory-labels h1 { font-size: 4em; margin: 0.2em 0; }
+.brewin-inventory-labels h2 { font-size: 2.6em; margin: 0 0 0.4em; }
+@media print {
+  .brewin-inventory-labels h1 { font-size: 72pt; }
+  .brewin-inventory-labels h2 { font-size: 44pt; }
+}
+
+/* ── Photo and receipt ──────────────────────────────────────────────────── */
+.brewin-inventory-card.has-photo > .brewin-inventory-card-top { display: flex; gap: 10px; align-items: center; }
+.brewin-inventory-card-text { flex: 1; min-width: 0; }
+.brewin-inventory-thumb { flex: 0 0 auto; width: 44px; height: 44px; object-fit: cover; border-radius: 6px; background: var(--background-modifier-border); }
+.brewin-inventory-photo { display: block; max-width: calc(100% - 24px); max-height: 320px; margin: 4px 12px 6px; border-radius: 8px; object-fit: contain; cursor: zoom-in; }
+.brewin-inventory .brewin-inventory-file { display: none; }
+
+/* ── Coming up: return and warranty dates ───────────────────────────────── */
+.brewin-inventory-soon { margin: 10px 0 2px; }
+.brewin-inventory-soon .brewin-inventory-leaf { margin-left: 0; }
+.brewin-inventory-soon .brewin-inventory-leaf.is-urgent .brewin-inventory-leaf-name { color: var(--text-warning); font-weight: 600; }
+.brewin-inventory-check { display: flex; gap: 8px; align-items: center; font-size: var(--font-ui-small); color: var(--text-muted); min-height: 44px; }
+.brewin-inventory-badge.is-lent { background: color-mix(in srgb, var(--color-blue) 22%, var(--background-primary)); }
+.brewin-inventory-report { margin: 0 0 8px; }
+
+/* ── Fill in one by one ─────────────────────────────────────────────────── */
+.brewin-inventory-count.brewin-inventory-row { justify-content: space-between; }
+.brewin-inventory-fill-progress { display: flex; align-items: center; gap: 10px; color: var(--text-muted); font-size: var(--font-ui-smaller); margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.brewin-inventory-fill-bar { flex: 1; height: 4px; border-radius: 2px; background: var(--background-modifier-border); overflow: hidden; }
+.brewin-inventory-fill-done { height: 100%; background: var(--interactive-accent); }
+
+/* ── First use ──────────────────────────────────────────────────────────── */
+.brewin-inventory-teach { border: 1px dashed var(--background-modifier-border-hover); border-radius: 10px; padding: 14px 16px; margin: 8px 0 12px; background: var(--background-secondary); max-width: 640px; }
+.brewin-inventory-teach-title { font-weight: 700; font-size: 1.1em; margin-bottom: 6px; }
+.brewin-inventory-teach-steps { margin: 0 0 12px; padding-left: 1.3em; color: var(--text-muted); }
+.brewin-inventory-teach-steps li { margin: 6px 0; }
+.brewin-inventory-teach-steps strong { color: var(--text-normal); }
+
+/* ── Quick add ──────────────────────────────────────────────────────────── */
+.brewin-inventory .brewin-inventory-shot {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; height: 160px; margin-bottom: 10px; padding: 0; overflow: hidden;
+  border: 1px dashed var(--background-modifier-border-hover); border-radius: 10px;
+  background: var(--background-secondary); color: var(--text-muted); box-shadow: none;
+}
+.brewin-inventory-shot img { width: 100%; height: 100%; object-fit: cover; }
+.brewin-inventory-shot-icon svg { width: 32px; height: 32px; }
+.brewin-inventory-quick-cat { display: flex; align-items: center; gap: 8px; min-height: 0; }
+.brewin-inventory-quick-cat:empty { display: none; }
+.brewin-inventory-quick-cat .brewin-inventory-hint { margin: 0; }
+
+/* ── Phone pass ─────────────────────────────────────────────────────────── */
+/* Long item names wrap in a window's title rather than being cut off. */
+.brewin-inventory-window .modal-title { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.brewin-inventory-fill-sub { margin-bottom: 10px; }
+/* On a phone the Quick button is its camera alone, leaving the title room. */
+body.is-phone .brewin-inventory-quick-label { display: none; }
+body.is-phone .brewin-inventory-head .brewin-inventory-btn { min-width: 44px; justify-content: center; }
+body.is-phone .brewin-inventory-window .modal-title { padding-inline: 48px; }
