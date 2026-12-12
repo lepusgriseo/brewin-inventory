@@ -352,3 +352,4 @@ body.is-phone .workspace-leaf-content .view-content.brewin-inventory {
 body.is-phone .brewin-inventory-quick-label { display: none; }
 body.is-phone .brewin-inventory-head .brewin-inventory-btn { min-width: 44px; justify-content: center; }
 body.is-phone .brewin-inventory-window .modal-title { padding-inline: 48px; }
+.brewin-inventory-badge.is-arriving { background: color-mix(in srgb, var(--color-blue) 22%, var(--background-primary)); }

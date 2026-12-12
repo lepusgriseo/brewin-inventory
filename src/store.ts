@@ -36,6 +36,7 @@ export interface ItemPatch {
   serial?: string | null;
   warranty?: string | null;
   returnBy?: string | null;
+  arriving?: string | null;
   lentTo?: string | null;
   lentDate?: string | null;
   comments?: string | null;
@@ -45,6 +46,7 @@ export interface ItemPatch {
 }
 
 const FIELD: Partial<Record<keyof ItemPatch, string>> = {
+  arriving: "arriving",
   quantity: "quantity", price: "bought price", bought: "bought date", soldDate: "sold date", soldPrice: "sold price",
   active: "active", brand: "brand", model: "model", retailer: "retailer", serial: "serial", warranty: "warranty until", returnBy: "return by", lentTo: "lent to", lentDate: "lent date",
   comments: "comments", destination: "destination", photo: "photo", receipt: "receipt",
@@ -136,6 +138,11 @@ export class InventoryStore {
       const empty = v === undefined || v === null || v === "";
       // Emptying a property the note doesn't have would only add a blank key to it.
       if (empty && !Object.keys(fm).some((x) => x.toLowerCase() === field)) continue;
+      // Arriving only means something while it's on its way: once delivered the property goes.
+      if (empty && field === "arriving") {
+        for (const x of Object.keys(fm)) if (x.toLowerCase() === field) delete fm[x];
+        continue;
+      }
       fm[field] = empty ? null : v;
     }
     if (patch.place) fm.place = formatPlace(patch.place) || null;

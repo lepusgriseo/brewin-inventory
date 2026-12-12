@@ -16,6 +16,8 @@ export interface Totals {
   owned: number;
   sold: number;
   gone: number;
+  /** Ordered, on its way. */
+  arriving: number;
   /** Owned items still missing a price, a place or a bought date. */
   noPrice: number;
   noPlace: number;
@@ -23,7 +25,7 @@ export interface Totals {
 }
 
 export function totals(items: Item[]): Totals {
-  const t: Totals = { spent: 0, ownedSpent: 0, gotBack: 0, net: 0, owned: 0, sold: 0, gone: 0, noPrice: 0, noPlace: 0, noDate: 0 };
+  const t: Totals = { spent: 0, ownedSpent: 0, gotBack: 0, net: 0, owned: 0, sold: 0, gone: 0, arriving: 0, noPrice: 0, noPlace: 0, noDate: 0 };
   for (const i of items) {
     const s = spentOn(i) ?? 0;
     const st = statusOf(i);

@@ -18,6 +18,8 @@ export interface InventorySettings {
   remindOn: boolean;
   /** Days before the date the Planner task shows up. */
   returnLead: number;
+  /** Days to send something back after it's delivered: return by is set from the delivery day. */
+  returnDays: number;
   warrantyLead: number;
   /** Lent to whom and since when. */
   lendingOn: boolean;
@@ -40,6 +42,7 @@ export const DEFAULT_SETTINGS: InventorySettings = {
   deadlinesOn: true,
   remindOn: true,
   returnLead: 3,
+  returnDays: 14,
   warrantyLead: 30,
   lendingOn: true,
   photosOn: true,
@@ -66,6 +69,7 @@ export function cleanSettings(raw: unknown): InventorySettings {
     deadlinesOn: bool(r.deadlinesOn, D.deadlinesOn),
     remindOn: bool(r.remindOn, D.remindOn),
     returnLead: clampInt(r.returnLead, 0, 60, D.returnLead),
+    returnDays: clampInt(r.returnDays, 0, 365, D.returnDays),
     warrantyLead: clampInt(r.warrantyLead, 0, 365, D.warrantyLead),
     lendingOn: bool(r.lendingOn, D.lendingOn),
     photosOn: bool(r.photosOn, D.photosOn),
@@ -90,7 +94,12 @@ export class InventorySettingTab extends PluginSettingTab {
     );
   }
 
-  private days(name: string, desc: string, key: "returnLead" | "warrantyLead", max: number): SettingDefinition {
+  /** Counted from the delivery day, for things ordered through Brewin Planner's deliveries. */
+  private returnDays(): SettingDefinition {
+    return this.days("Days to send back a delivery", "When Brewin Planner marks something delivered, Return by is this many days later (14 is the UK cancellation period for things bought online). 0: none.", "returnDays", 365);
+  }
+
+  private days(name: string, desc: string, key: "returnLead" | "warrantyLead" | "returnDays", max: number): SettingDefinition {
     const s = this.plugin.settings;
     return settingRow(name, desc, (row) =>
       row.addText((t) => {
@@ -174,6 +183,7 @@ export class InventorySettingTab extends PluginSettingTab {
             }),
           ),
         ),
+        { ...this.returnDays(), visible: () => true },
         { ...this.days("Days of notice for a return", "The task shows up this many days before the last day to return it.", "returnLead", 60), visible: () => s.remindOn },
         { ...this.days("Days of notice for a warranty", "The task shows up this many days before the warranty ends.", "warrantyLead", 365), visible: () => s.remindOn },
       ]),

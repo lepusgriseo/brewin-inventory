@@ -1,5 +1,8 @@
 import { Notice, Plugin, WorkspaceLeaf } from "obsidian";
-import { ItemModal, WhereIsModal } from "./modals";
+import { ItemModal, WhereIsModal, plannerApi } from "./modals";
+import { Ordered, deliveredPatch, orderedPatch } from "./deliveries";
+import { parsePlace, placePaths } from "./places";
+import { reminderTask } from "./deadlines";
 import { InventorySettingTab, InventorySettings, cleanSettings } from "./settings";
 import { InventoryStore } from "./store";
 import { InventoryView, VIEW_TYPE } from "./view";
@@ -8,6 +11,41 @@ import { QuickAddModal } from "./quickAdd";
 export default class BrewinInventoryPlugin extends Plugin {
   settings!: InventorySettings;
   store!: InventoryStore;
+
+  /**
+   * For other plugins: `app.plugins.plugins["brewin-inventory"].api`. Brewin Planner's deliveries use
+   * it to add an item that's on its way, and to say when it was delivered. `version` changes only when
+   * something is taken away or changes shape.
+   */
+  readonly api = {
+    version: 1,
+    /** A new item, ordered and on its way. Returns its note's path. */
+    addItem: async (o: Ordered): Promise<string> => {
+      if (!o?.name?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(o.arriving ?? "")) throw new Error("An item on its way needs a name and the day it's expected.");
+      return this.store.create(o.name, orderedPatch(o), this.store.items());
+    },
+    /**
+     * It's arrived: no longer on its way, bought that day unless it has a date, and (with return dates on)
+     * the last day to send it back counted from that day, with a Brewin Planner reminder if those are on.
+     */
+    delivered: async (path: string, o: { date: string; place?: string | null }): Promise<{ returnBy: string | null; reminded: boolean }> => {
+      const it = this.store.items().find((i) => i.path === path);
+      if (!it) throw new Error("That item isn't in Inventory any more.");
+      const s = this.settings;
+      const patch = deliveredPatch(it, o.date, s.deadlinesOn ? s.returnDays : null);
+      if (o.place?.trim()) patch.place = parsePlace(o.place.trim());
+      await this.store.update(path, patch);
+      const planner = s.deadlinesOn && s.remindOn && patch.returnBy ? plannerApi(this.app) : null;
+      if (planner && patch.returnBy) await planner.addTask(reminderTask(it.name, "return", patch.returnBy, o.date, s.returnLead));
+      return { returnBy: patch.returnBy ?? it.returnBy, reminded: !!planner };
+    },
+    /** The places things are kept, as paths ("Home / Kitchen"). */
+    places: (): string[] => placePaths(this.store.items()),
+    /** The categories in use, as "Tech / Device". */
+    categories: (): string[] => [...new Set(this.store.items().filter((i) => i.category.length).map((i) => i.category.join(" / ")))].sort((a, b) => a.localeCompare(b)),
+    /** Opens Inventory on an item. */
+    open: (path: string): Promise<void> => this.openView({ find: this.store.items().find((i) => i.path === path)?.name }),
+  };
 
   async onload(): Promise<void> {
     this.settings = cleanSettings(await this.loadData());

@@ -24,6 +24,8 @@ export interface Item {
   warranty: string | null;
   /** The last day it can be sent back to the shop (`return by`). */
   returnBy: string | null;
+  /** Ordered and still on its way (`arriving`, the day it's expected): set by Brewin Planner's deliveries. */
+  arriving: string | null;
   comments: string | null;
   place: Place;
   placeRaw: string | null;
@@ -38,11 +40,11 @@ export interface Item {
   destination: string | null;
 }
 
-export type Status = "owned" | "sold" | "gone";
+export type Status = "owned" | "sold" | "gone" | "arriving";
 
 /** The properties an item note keeps, in the order a new note gets them. */
 export const ITEM_KEYS = [
-  "quantity", "bought date", "bought price", "sold date", "sold price", "brand", "model", "serial", "retailer",
+  "quantity", "bought date", "bought price", "sold date", "sold price", "brand", "model", "serial", "retailer", "arriving",
   "photo", "receipt", "warranty until", "return by", "lent to", "lent date", "color", "size", "material", "place", "destination", "active", "comments",
 ] as const;
 
@@ -131,6 +133,7 @@ export function itemFromFrontmatter(path: string, name: string, fm: FM, prefix: 
     serial: plain(get(fm, "serial")),
     warranty: toISO(get(fm, "warranty until")),
     returnBy: toISO(get(fm, "return by")),
+    arriving: toISO(get(fm, "arriving")),
     lentTo: plain(get(fm, "lent to")),
     lentToRaw: fileRef(get(fm, "lent to")),
     lentDate: toISO(get(fm, "lent date")),
@@ -183,6 +186,8 @@ export function missingFields(item: Item): Missing[] {
 export function statusOf(item: Item): Status {
   if (item.soldDate || item.soldPrice !== null) return "sold";
   if (item.active === false) return "gone";
+  // Not here yet: it isn't counted among what's owned, so it isn't missing a place or insured.
+  if (item.arriving) return "arriving";
   return "owned";
 }
 

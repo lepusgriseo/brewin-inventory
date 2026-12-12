@@ -20,7 +20,7 @@ import type BrewinInventoryPlugin from "./main";
 export const VIEW_TYPE = "brewin-inventory";
 
 type Tab = "items" | "places" | "spending" | "moving";
-type StatusFilter = "owned" | "sold" | "gone" | "all";
+type StatusFilter = "owned" | "arriving" | "sold" | "gone" | "all";
 type Sort = "name" | "price" | "newest";
 
 const TAB_KEY = "brewin-inventory:tab";
@@ -236,7 +236,9 @@ export class InventoryView extends ItemView {
     }
 
     const chips = body.createDiv({ cls: "brewin-inventory-chips" });
-    for (const [id, label] of [["owned", "Owned"], ["sold", "Sold"], ["gone", "Gone"], ["all", "All"]] as [StatusFilter, string][]) {
+    // On its way only shows while something is: Brewin Planner's deliveries add those.
+    const statuses: [StatusFilter, string][] = [["owned", "Owned"], ...(items.some((i) => statusOf(i) === "arriving") || this.status === "arriving" ? [["arriving", "On its way"] as [StatusFilter, string]] : []), ["sold", "Sold"], ["gone", "Gone"], ["all", "All"]];
+    for (const [id, label] of statuses) {
       const on = this.status === id;
       const c = chips.createEl("button", { cls: `brewin-inventory-chip${on ? " is-on" : ""}`, text: label, attr: { "aria-pressed": String(on) } });
       c.addEventListener("click", () => {
@@ -371,7 +373,7 @@ export class InventoryView extends ItemView {
     const loc = locationLabel(locate(it, index));
     const meta = [categoryLabel(it), loc || "no place", it.bought ? it.bought.slice(0, 4) : ""].filter(Boolean).join(" · ");
     const m = text.createDiv({ cls: "brewin-inventory-card-meta" });
-    if (st !== "owned") m.createSpan({ cls: `brewin-inventory-badge is-${st}`, text: st === "sold" ? `Sold${it.soldPrice !== null ? ` ${money(it.soldPrice, this.cur)}` : ""}` : "Gone" });
+    if (st !== "owned") m.createSpan({ cls: `brewin-inventory-badge is-${st}`, text: st === "sold" ? `Sold${it.soldPrice !== null ? ` ${money(it.soldPrice, this.cur)}` : ""}` : st === "arriving" ? `On its way, due ${it.arriving}` : "Gone" });
     if (cfg.lendingOn && isLent(it)) m.createSpan({ cls: "brewin-inventory-badge is-lent", text: lentText(it, todayISO()) });
     m.createSpan({ text: meta });
     if (it.quantity > 1) m.createSpan({ cls: "brewin-inventory-qty", text: `×${it.quantity}` });

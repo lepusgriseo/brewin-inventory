@@ -15,6 +15,7 @@ properties, and the plugin gives you the lists, places and totals.
 - [**Lending**](#lending): who has what, and since when.
 - [**Insurance report**](#insurance-report): value by room, as a note or a spreadsheet.
 - [**Moving house**](#moving-house): pack boxes, print labels, unpack into rooms.
+- [**Deliveries**](#deliveries): things ordered and on their way, from Brewin Planner.
 - [**Undo**](#undo) for every change.
 
 ## Installing
@@ -94,6 +95,22 @@ task, shown a few days ahead. The days of notice are a setting.
 
 </details>
 
+### Deliveries
+
+With [Brewin Planner](https://github.com/lepusgriseo/brewin-tasks) 1.80 or later, one *Add a delivery* window
+there can add the item here too, as **on its way**.
+
+<details><summary>More</summary>
+
+- **On its way** is a filter of its own. Those items aren't counted as owned yet, so they aren't missing a place
+  and aren't in the insurance report.
+- When the Planner marks it delivered, you say where it went. The item gets its place, a bought date if it has none,
+  and the last day to send it back: the delivery day plus **Days to send back a delivery** (14 by default, the UK
+  cancellation period for things bought online). The usual return reminder follows.
+- Other plugins can do the same through the [api](#for-other-plugins).
+
+</details>
+
 ### Lending
 
 Record who has something, and since when. The **Lent out** filter lists it all.
@@ -163,6 +180,7 @@ Written only when filled in:
 | `warranty until`, `return by` | dates |
 | `lent to`, `lent date` | who has it, and since when |
 | `destination` | a moving box's room in the new home |
+| `arriving` | the day it's expected, while it's on its way; removed when it's delivered |
 
 New items go in the folder where most items of their category already are. The folder's own note
 (`Inventory/Inventory.md`) is never counted as an item.
@@ -172,6 +190,21 @@ New items go in the folder where most items of their category already are. The f
 ### Commands
 
 Open Inventory · Add an item · Quick add: photo, name and place · Where is…? · Undo the last change
+
+### For other plugins
+
+<details><summary>More</summary>
+
+`app.plugins.plugins["brewin-inventory"].api`, `version: 1`:
+
+| Call | Does |
+| --- | --- |
+| `addItem({ name, retailer, price, category, arriving, ordered })` | **writes** an item on its way; returns its path |
+| `delivered(path, { date, place })` | **writes** it as arrived; returns `{ returnBy, reminded }` |
+| `places()`, `categories()` | the places and categories in use, as `Home / Kitchen` |
+| `open(path)` | opens Inventory on that item |
+
+</details>
 
 ### Network use
 
