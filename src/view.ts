@@ -11,7 +11,8 @@ import { openRef, refSrc } from "./attach";
 import { daysBetween, deadlineText, upcoming, whenText } from "./deadlines";
 import { PlaceNode, byName, locate, locationLabel, placeTree } from "./places";
 import { Bar, byCategory, byPlace, byYear, sales, totals } from "./spending";
-import { ItemModal, LendModal, PlaceModal, SoldModal } from "./modals";
+import { ItemModal, LendModal, PlaceModal, RestockModal, SoldModal, plannerApi } from "./modals";
+import { isConsumable, lowState, needsMore, refillsFor, restocksOf, stockText, unitPrice } from "./consumables";
 import { isLent, lentOut, lentText } from "./lending";
 import { BoxPicker, renderMoving } from "./movingTab";
 import { isBox } from "./moving";
@@ -65,6 +66,8 @@ export class InventoryView extends ItemView {
   private room = "";
   private needs = false;
   private lent = false;
+  /** Consumables only, or only those running low. */
+  private kind: "" | "consumables" | "low" = "";
   private sort: Sort = "name";
   private expanded: string | null = null;
   private openNodes = new Set<string>();
@@ -123,6 +126,7 @@ export class InventoryView extends ItemView {
     this.status = "all";
     this.category = this.room = "";
     this.needs = this.lent = false;
+    this.kind = "";
     this.expanded = path;
     this.render();
   }
@@ -224,9 +228,17 @@ export class InventoryView extends ItemView {
 
     // Return and warranty dates in the next 60 days, soonest first.
     const soon = this.plugin.settings.deadlinesOn ? upcoming(items, todayISO(), 60) : [];
-    if (soon.length) {
+    // And consumables running low, the emptiest first.
+    const runningLow = this.plugin.settings.consumablesOn ? items.filter((i) => isConsumable(i) && statusOf(i) === "owned" && needsMore(i)).sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0) || a.name.localeCompare(b.name)) : [];
+    if (soon.length || runningLow.length) {
       const strip = body.createDiv({ cls: "brewin-inventory-soon" });
       strip.createDiv({ cls: "brewin-inventory-section-label", text: "Coming up" });
+      for (const i of runningLow.slice(0, 5)) {
+        const b = strip.createEl("button", { cls: `brewin-inventory-leaf${(i.stock ?? 0) <= 0 ? " is-urgent" : ""}` });
+        b.createSpan({ cls: "brewin-inventory-leaf-name", text: `${i.name}: ${(i.stock ?? 0) <= 0 ? "used up" : "running low"}` });
+        b.createSpan({ cls: "brewin-inventory-leaf-price", text: stockText(i) });
+        b.addEventListener("click", () => this.find(i.path));
+      }
       for (const d of soon.slice(0, 5)) {
         const b = strip.createEl("button", { cls: `brewin-inventory-leaf${d.kind === "return" && d.days <= 3 ? " is-urgent" : ""}` });
         b.createSpan({ cls: "brewin-inventory-leaf-name", text: deadlineText(d) });
@@ -255,6 +267,20 @@ export class InventoryView extends ItemView {
       this.needs = !this.needs;
       this.render();
     });
+    // Consumables: shown only while there are any; Running low only while something is.
+    const cons = this.plugin.settings.consumablesOn ? items.filter((i) => isConsumable(i) && statusOf(i) === "owned") : [];
+    if (!this.plugin.settings.consumablesOn) this.kind = "";
+    const low = cons.filter(needsMore);
+    const kindChip = (id: "consumables" | "low", label: string, warn = false) => {
+      const on = this.kind === id;
+      const c = chips.createEl("button", { cls: `brewin-inventory-chip${warn ? " brewin-inventory-chip-warn" : ""}${on ? " is-on" : ""}`, text: label, attr: { "aria-pressed": String(on) } });
+      c.addEventListener("click", () => {
+        this.kind = on ? "" : id;
+        this.render();
+      });
+    };
+    if (cons.length || this.kind === "consumables") kindChip("consumables", `Consumables · ${cons.length}`);
+    if (low.length || this.kind === "low") kindChip("low", `Running low · ${low.length}`, true);
     const out = this.plugin.settings.lendingOn ? lentOut(items).length : 0;
     if (!this.plugin.settings.lendingOn) this.lent = false;
     if (out || this.lent) {
@@ -297,6 +323,8 @@ export class InventoryView extends ItemView {
       const loc = locate(i, index);
       if (this.room === ":no-place" ? loc.places.length > 0 || loc.containers.length > 0 : this.room && loc.places[0] !== this.room) return false;
       if (this.lent && !isLent(i)) return false;
+      if (this.kind === "consumables" && !isConsumable(i)) return false;
+      if (this.kind === "low" && !(isConsumable(i) && needsMore(i))) return false;
       if (this.needs && !missingFields(i).length) return false;
       if (this.query) {
         const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -331,6 +359,7 @@ export class InventoryView extends ItemView {
       clear.addEventListener("click", () => {
         this.query = this.category = this.room = "";
         this.needs = this.lent = false;
+        this.kind = "";
         this.status = "owned";
         this.render();
       });
@@ -376,7 +405,9 @@ export class InventoryView extends ItemView {
     if (st !== "owned") m.createSpan({ cls: `brewin-inventory-badge is-${st}`, text: st === "sold" ? `Sold${it.soldPrice !== null ? ` ${money(it.soldPrice, this.cur)}` : ""}` : st === "arriving" ? `On its way, due ${it.arriving}` : "Gone" });
     if (cfg.lendingOn && isLent(it)) m.createSpan({ cls: "brewin-inventory-badge is-lent", text: lentText(it, todayISO()) });
     m.createSpan({ text: meta });
-    if (it.quantity > 1) m.createSpan({ cls: "brewin-inventory-qty", text: `×${it.quantity}` });
+    const cons = cfg.consumablesOn && isConsumable(it);
+    if (it.quantity > 1 && !cons) m.createSpan({ cls: "brewin-inventory-qty", text: `×${it.quantity}` });
+    if (cons && st === "owned") this.drawStock(card, it);
 
     if (!open) return;
     if (photoSrc) {
@@ -391,14 +422,26 @@ export class InventoryView extends ItemView {
     };
     row("Brand", it.brand);
     row("Model", it.model);
-    row("Bought", it.bought);
-    row("Price each", it.price !== null && it.quantity > 1 ? money(it.price, this.cur) : null);
+    // A consumable's purchases are summed up below, from its restocks.
+    row("Bought", cons ? null : it.bought);
+    row("Price each", !cons && it.price !== null && it.quantity > 1 ? money(it.price, this.cur) : null);
     row("Bought from", it.retailer);
     row("Serial", it.serial);
     row("Warranty", it.warranty ? `${it.warranty}${cfg.deadlinesOn ? dueIn(it.warranty) : ""}` : null);
     row("Return by", cfg.deadlinesOn && it.returnBy ? `${it.returnBy}${dueIn(it.returnBy)}` : null);
     row("Sold", it.soldDate ? `${it.soldDate}${it.soldPrice !== null ? ` for ${money(it.soldPrice, this.cur)}` : ""}` : null);
     row("Comments", it.comments);
+    if (cons) {
+      const rs = restocksOf(it);
+      const u = unitPrice(it);
+      row("Low at", it.lowAt !== null ? String(it.lowAt) : null);
+      row("Price of one", u !== null ? money(u, this.cur) : null);
+      row("Bought", rs.length ? `${rs.length === 1 ? "once" : `${rs.length} times`}, ${rs.reduce((s, r) => s + r.count, 0)} in all${rs[rs.length - 1].date ? `, last on ${rs[rs.length - 1].date}` : ""}` : null);
+      if (it.forItems.length) this.linkRow(det, "For", it.forItems.map((f) => ({ label: f.split("/").pop() ?? f, path: this.resolve(f, it.path) })));
+    }
+    // A pen's refills: the consumables that say they're for it.
+    const refills = cfg.consumablesOn ? refillsFor(this.plugin.store.items(), it.path).filter((r) => statusOf(r) === "owned") : [];
+    if (refills.length) this.linkRow(det, refills.length === 1 ? "Refill" : "Refills", refills.map((r) => ({ label: `${r.name} · ${stockText(r)}`, path: r.path })));
     const missing = missingFields(it).map((m) => MISSING_LABEL[m]);
     if (missing.length && st === "owned") card.createDiv({ cls: "brewin-inventory-missing", text: `Missing: ${missing.join(", ")}` });
 
@@ -418,6 +461,14 @@ export class InventoryView extends ItemView {
     if (this.plugin.settings.moving && st === "owned" && !isBox(it)) act("Pack", "package-plus", () => new BoxPicker(this.app, this.plugin, it, this.plugin.store.items()).open());
     if (cfg.lendingOn && isLent(it)) act("Got it back", "undo-2", () => void this.plugin.store.update(it.path, { lentTo: null, lentDate: null }));
     else if (cfg.lendingOn && st === "owned") act("Lend", "hand-helping", () => new LendModal(this.app, this.plugin, it).open());
+    if (cons && st === "owned") {
+      act("Restock", "package-plus", () => new RestockModal(this.app, this.plugin, it).open());
+      // With Brewin Planner 1.81: order more as a delivery; Delivered raises the stock by itself.
+      const planner = plannerApi(this.app);
+      const addDelivery = planner?.addDelivery;
+      if (addDelivery) act("Order more", "truck", () => addDelivery({ title: it.name, retailer: it.retailer, restock: { path: it.path, name: it.name } }));
+      if (planner && cfg.shopOn) act("Add to shopping", "shopping-cart", () => void this.plugin.addToShopping(it));
+    }
     if (st === "owned") act("Sold or gone", "hand-coins", () => new SoldModal(this.app, this.plugin, it).open());
     else act("Owned again", "rotate-ccw", () => void this.plugin.store.update(it.path, { active: true, soldDate: null, soldPrice: null }));
     if (cfg.photosOn && it.receipt) {
@@ -434,6 +485,50 @@ export class InventoryView extends ItemView {
       const f = this.app.vault.getAbstractFileByPath(it.path);
       if (f instanceof TFile) void this.app.workspace.getLeaf("tab").openFile(f);
     });
+  }
+
+  /** A consumable's line on its card: what's left, − and ＋, and running low said in words. */
+  private drawStock(card: HTMLElement, it: Item): void {
+    const state = lowState(it);
+    const bar = card.createDiv({ cls: `brewin-inventory-stock is-${state ?? "ok"}` });
+    const minus = bar.createEl("button", { cls: "brewin-inventory-btn brewin-inventory-stock-btn", text: "−", attr: { "aria-label": `Use one ${it.name}` } });
+    minus.disabled = (it.stock ?? 0) <= 0;
+    const label = bar.createDiv({ cls: "brewin-inventory-stock-text" });
+    label.createSpan({ text: stockText(it) });
+    if (state === "low") label.createSpan({ cls: "brewin-inventory-badge is-low", text: "Running low" });
+    if (state === "out") label.createSpan({ cls: "brewin-inventory-badge is-low", text: "Used up" });
+    else if (it.lowAt !== null && state === "ok") label.createSpan({ cls: "brewin-inventory-stock-low", text: `low at ${it.lowAt}` });
+    const plus = bar.createEl("button", { cls: "brewin-inventory-btn brewin-inventory-stock-btn", text: "＋", attr: { "aria-label": `Restock ${it.name}` } });
+    minus.addEventListener("click", (e) => {
+      e.stopPropagation();
+      void this.plugin.useOne(it);
+    });
+    plus.addEventListener("click", (e) => {
+      e.stopPropagation();
+      new RestockModal(this.app, this.plugin, it).open();
+    });
+  }
+
+  /** "For" and "Refills": items as links that open their card here. */
+  private linkRow(det: HTMLElement, k: string, links: { label: string; path: string | null }[]): void {
+    det.createDiv({ cls: "brewin-inventory-dt", text: k });
+    const dd = det.createDiv({ cls: "brewin-inventory-dd" });
+    links.forEach((l, n) => {
+      if (n) dd.appendText(", ");
+      const target = l.path;
+      if (!target) return void dd.appendText(l.label);
+      const a = dd.createEl("a", { cls: "brewin-inventory-link", text: l.label, href: "#" });
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.find(target);
+      });
+    });
+  }
+
+  /** A `for` link's item path, as Obsidian resolves it. */
+  private resolve(target: string, from: string): string | null {
+    return this.app.metadataCache.getFirstLinkpathDest(target, from)?.path ?? null;
   }
 
   // ── Places ───────────────────────────────────────────────────────────────────────────────────────

@@ -39,6 +39,11 @@ export interface ItemPatch {
   arriving?: string | null;
   lentTo?: string | null;
   lentDate?: string | null;
+  stock?: number | null;
+  lowAt?: number | null;
+  unit?: string | null;
+  forItems?: string[] | null;
+  restocks?: string[] | null;
   comments?: string | null;
   destination?: string | null;
   photo?: string | null;
@@ -47,6 +52,7 @@ export interface ItemPatch {
 
 const FIELD: Partial<Record<keyof ItemPatch, string>> = {
   arriving: "arriving",
+  stock: "stock", lowAt: "low at", unit: "unit", forItems: "for", restocks: "restocks",
   quantity: "quantity", price: "bought price", bought: "bought date", soldDate: "sold date", soldPrice: "sold price",
   active: "active", brand: "brand", model: "model", retailer: "retailer", serial: "serial", warranty: "warranty until", returnBy: "return by", lentTo: "lent to", lentDate: "lent date",
   comments: "comments", destination: "destination", photo: "photo", receipt: "receipt",
@@ -135,7 +141,7 @@ export class InventoryStore {
     for (const [k, field] of Object.entries(FIELD) as [keyof ItemPatch, string][]) {
       if (!(k in patch)) continue;
       const v = patch[k];
-      const empty = v === undefined || v === null || v === "";
+      const empty = v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length);
       // Emptying a property the note doesn't have would only add a blank key to it.
       if (empty && !Object.keys(fm).some((x) => x.toLowerCase() === field)) continue;
       // Arriving only means something while it's on its way: once delivered the property goes.

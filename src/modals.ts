@@ -2,12 +2,18 @@
 
 import { App, FuzzySuggestModal, Modal, Notice } from "obsidian";
 import { Item, categoryLabel, money, statusOf, toNumber } from "./items";
+import { formatRestock, isConsumable, restockPatch, stockText, unitPrice } from "./consumables";
 import { attachFile } from "./attach";
 import { DeadlineKind, reminderTask } from "./deadlines";
 import { borrowers } from "./lending";
 import { categorySuggester } from "./suggest";
 
-type PlannerApi = { version?: number; addTask: (t: { title: string; scheduled: string | null; due?: string | null; body?: string }) => Promise<string> };
+type PlannerApi = {
+  version?: number;
+  addTask: (t: { title: string; scheduled: string | null; due?: string | null; body?: string; contexts?: string[] }) => Promise<string>;
+  /** Planner 1.81+: the Add a delivery window, here to restock a consumable. */
+  addDelivery?: (o: { title?: string; retailer?: string | null; restock?: { path: string; name: string } }) => void;
+};
 /** Brewin Planner's api, when it's on and new enough to make tasks for other plugins. */
 export function plannerApi(app: App): PlannerApi | null {
   const p = (app as unknown as { plugins?: { plugins?: Record<string, { api?: Partial<PlannerApi> }> } }).plugins?.plugins?.["brewin-tasks"];
@@ -125,6 +131,7 @@ export class ItemModal extends Modal {
     const price = field(grid, "Price each", { value: it?.price != null ? String(it.price) : "", inputmode: "decimal", placeholder: "0.00" });
     const quantity = field(grid, "Quantity", { value: String(it?.quantity ?? 1), inputmode: "numeric" });
     const bought = field(grid, "Bought", { value: it?.bought ?? "", type: "date" });
+    const cons = this.plugin.settings.consumablesOn ? consumableFields(this.app, grid, it, items, [price, quantity, bought]) : null;
     // The rest is folded away on a new item, and open on one that already has any of it.
     const more = contentEl.createEl("details", { cls: "brewin-inventory-more" });
     more.createEl("summary", { text: "More details" });
@@ -208,6 +215,17 @@ export class ItemModal extends Modal {
         comments: text(comments),
         ...(photo && receipt ? { photo: text(photo), receipt: text(receipt) } : {}),
       };
+      if (cons) {
+        const c = cons.read(p, q > 0 ? q : 1, text(bought));
+        if (typeof c === "string") return void error.setText(c);
+        Object.assign(patch, c);
+        // A consumable with a purchase record keeps its money there: the first-purchase fields stay as they were.
+        if (it && it.restocks.length && cons.on()) {
+          delete patch.price;
+          delete patch.quantity;
+          delete patch.bought;
+        }
+      }
       try {
         save.disabled = true;
         if (it) {
@@ -397,3 +415,118 @@ export class WhereIsModal extends FuzzySuggestModal<Item> {
 }
 
 export const placeOfPath = (path: string[]): Place => ({ kind: "path", segments: path });
+
+/** More of a consumable bought: how many, what was paid in all, when and where from. */
+export class RestockModal extends Modal {
+  constructor(app: App, private plugin: BrewinInventoryPlugin, private item: Item) {
+    super(app);
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    const it = this.item;
+    contentEl.addClass("brewin-inventory", "brewin-inventory-modal");
+    this.modalEl.addClass("brewin-inventory-window");
+    this.titleEl.setText(`Restock ${it.name}`);
+    const cur = this.plugin.settings.currency;
+    contentEl.createDiv({ cls: "brewin-inventory-hint", text: `Now: ${stockText(it)}.` });
+    const grid = contentEl.createDiv({ cls: "brewin-inventory-form" });
+    const count = field(grid, "How many", { value: "", inputmode: "numeric", placeholder: "6" });
+    const u = unitPrice(it);
+    const paid = field(grid, `Paid in all (${cur})`, { value: "", inputmode: "decimal", placeholder: u !== null ? `${money(u, cur)} each last time` : "Optional" });
+    const when = field(grid, "When", { value: today(), type: "date" });
+    const from = field(grid, "From", { value: it.retailer ?? "", placeholder: "Optional" });
+    const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
+    const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
+    row.createEl("button", { cls: "brewin-inventory-btn", text: "Cancel" }).addEventListener("click", () => this.close());
+    const ok = row.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "Restock" });
+    onClickAsync(ok, error, async () => {
+      const n = Number(count.value.trim());
+      if (!Number.isInteger(n) || n < 1) return void error.setText("How many came? A whole number, such as 6.");
+      const p = paid.value.trim() ? toNumber(paid.value) : null;
+      if (paid.value.trim() && (p === null || p < 0)) return void error.setText("That price isn't a number. Try 7.20.");
+      const patch = restockPatch(it, { date: when.value || today(), count: n, paid: p });
+      const retailer = from.value.trim();
+      await this.plugin.store.update(it.path, { ...patch, ...(retailer && retailer !== it.retailer ? { retailer } : {}) });
+      new Notice(`${it.name}: ${stockText({ stock: patch.stock, unit: it.unit })}.`);
+      this.close();
+    });
+    window.setTimeout(() => count.focus(), 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+/**
+ * "Something that gets used up": a switch in the item window and Quick add, and behind it what's left,
+ * when it runs low, what one is called and what it's for. `firstBuy` fields (price, quantity, bought)
+ * become the first restock of a new consumable; on one with restocks they're hidden.
+ */
+export function consumableFields(
+  app: App,
+  parent: HTMLElement,
+  it: Item | null,
+  items: Item[],
+  firstBuy: (HTMLInputElement | HTMLTextAreaElement)[] = [],
+): { on: () => boolean; read: (price: number | null, quantity: number, bought: string | null) => ItemPatch | string } {
+  const was = !!it && isConsumable(it);
+  const lab = parent.createEl("label", { cls: "brewin-inventory-check is-wide" });
+  const sw = lab.createEl("input", { type: "checkbox" });
+  sw.checked = was;
+  lab.createSpan({ text: "Something that gets used up (refills, ink, notebooks…)" });
+  const box = parent.createDiv({ cls: "brewin-inventory-form is-wide brewin-inventory-cons" });
+  const left = field(box, "Left now", { value: it?.stock != null ? String(it.stock) : "", inputmode: "numeric", placeholder: "Quantity, if empty" });
+  const low = field(box, "Running low at", { value: it?.lowAt != null ? String(it.lowAt) : "", inputmode: "numeric", placeholder: "2" });
+  const unit = field(box, "One is a", { value: it?.unit ?? "", placeholder: "refill, cartridge, pack" });
+  const forIt = field(box, "For", {
+    value: it?.forItems.length ? it.forItems.map((f) => `[[${f}]]`).join(", ") : "",
+    placeholder: "The pen it goes in",
+    suggest: () => items.filter((i) => !isConsumable(i) && statusOf(i) === "owned" && i.path !== it?.path).map((i) => ({ text: i.name, value: `[[${i.name}]]` })),
+  });
+  forIt.parentElement?.addClass("is-wide");
+  const hideFirstBuy = was && !!it?.restocks.length;
+  const paint = () => {
+    box.toggleClass("brewin-inventory-off", !sw.checked);
+    for (const f of firstBuy) f.parentElement?.toggleClass("brewin-inventory-off", sw.checked && hideFirstBuy);
+  };
+  sw.addEventListener("change", paint);
+  paint();
+  const whole = (el: HTMLInputElement | HTMLTextAreaElement): number | null | "bad" => {
+    const v = el.value.trim();
+    if (!v) return null;
+    return /^\d+$/.test(v) ? Number(v) : "bad";
+  };
+  return {
+    on: () => sw.checked,
+    read: (price, quantity, bought) => {
+      if (!sw.checked) return was ? { stock: null, lowAt: null, unit: null, forItems: null } : {};
+      const l = whole(left);
+      const w = whole(low);
+      if (l === "bad" || w === "bad") return "Left now and Running low at are whole numbers, such as 4.";
+      const links = forIt.value.split(",").map((s) => s.trim()).filter(Boolean).map((s) => (s.startsWith("[[") ? s : `[[${s}]]`));
+      const patch: ItemPatch = { stock: l ?? (was && it ? it.stock : quantity), lowAt: w, unit: unit.value.trim() || null, forItems: links.length ? links : null };
+      // A new consumable's first purchase is its first restock.
+      if (!it?.restocks.length && (price !== null || bought)) patch.restocks = [formatRestock({ date: bought, count: quantity, paid: price !== null ? price * quantity : null })];
+      return patch;
+    },
+  };
+}
+
+/** "Use one of…": pick a consumable, one comes off what's left. */
+export class UseOneModal extends FuzzySuggestModal<Item> {
+  constructor(app: App, private list: Item[], private pick: (i: Item) => void) {
+    super(app);
+    this.setPlaceholder("Which one did you use?");
+  }
+  getItems(): Item[] {
+    return this.list;
+  }
+  getItemText(i: Item): string {
+    return `${i.name} · ${stockText(i)}`;
+  }
+  onChooseItem(i: Item): void {
+    this.pick(i);
+  }
+}

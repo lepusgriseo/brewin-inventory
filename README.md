@@ -15,6 +15,7 @@ properties, and the plugin gives you the lists, places and totals.
 - [**Lending**](#lending): who has what, and since when.
 - [**Insurance report**](#insurance-report): value by room, as a note or a spreadsheet.
 - [**Moving house**](#moving-house): pack boxes, print labels, unpack into rooms.
+- [**Consumables**](#consumables): refills, ink and notebooks: what's left, running low, and restocks.
 - [**Deliveries**](#deliveries): things ordered and on their way, from Brewin Planner.
 - [**Undo**](#undo) for every change.
 
@@ -95,6 +96,29 @@ task, shown a few days ahead. The days of notice are a setting.
 
 </details>
 
+### Consumables
+
+Things that get used up, such as pen refills, ink, notebooks or kitchen roll: one note per kind, with
+how many are left. Tap **−** when you use one and **＋** when you buy more.
+
+<details><summary>More</summary>
+
+- **Making one:** tick *Something that gets used up* in *Add an item* or Quick add. Then give how many are
+  left, when it's running low (*Running low at*), what one is called (refill, cartridge) and what it's for
+  (the pen it goes in).
+- **Running low** is said on the card and listed in *Coming up*. The **Consumables** and **Running low**
+  filters gather them.
+- **Restock** records how many came, what you paid and when. Spending counts each restock in its own month,
+  so using one never changes what you spent. The insurance report counts only what's left.
+- **Refills and their pen:** a refill's *For* links it to the pen, and the pen's card lists its refills with
+  how many are left.
+- **With [Brewin Planner](https://github.com/lepusgriseo/brewin-tasks):** when one runs low you're offered
+  **Add to shopping**, a task in the shopping context. With Planner 1.81 or later, **Order more** makes a
+  delivery, and marking it delivered adds what came.
+- Undo takes back a use or a restock.
+
+</details>
+
 ### Deliveries
 
 With [Brewin Planner](https://github.com/lepusgriseo/brewin-tasks) 1.80 or later, one *Add a delivery* window
@@ -145,7 +169,7 @@ everything in it. A note you've edited by hand since is left alone.
   folder).
 - **Money:** the currency symbol.
 - **Features**, each with a switch: moving, warranty and returns, lending, photos and receipts,
-  insurance report, category guesses. Switching one off hides it. Its properties stay in the notes.
+  insurance report, consumables, category guesses. Switching one off hides it. Its properties stay in the notes.
 
 ---
 
@@ -181,6 +205,9 @@ Written only when filled in:
 | `lent to`, `lent date` | who has it, and since when |
 | `destination` | a moving box's room in the new home |
 | `arriving` | the day it's expected, while it's on its way; removed when it's delivered |
+| `stock` | a consumable: how many are left (this marks it as one) |
+| `low at`, `unit`, `for` | running low at this number, what one is called, a link to what it's used in |
+| `restocks` | a list, one line per purchase: `2026-12-12 · 6 · 7.20` (date · how many · total paid) |
 
 New items go in the folder where most items of their category already are. The folder's own note
 (`Inventory/Inventory.md`) is never counted as an item.
@@ -189,7 +216,7 @@ New items go in the folder where most items of their category already are. The f
 
 ### Commands
 
-Open Inventory · Add an item · Quick add: photo, name and place · Where is…? · Undo the last change
+Open Inventory · Add an item · Quick add: photo, name and place · Where is…? · Use one of… · Undo the last change
 
 ### For other plugins
 
@@ -201,6 +228,7 @@ Open Inventory · Add an item · Quick add: photo, name and place · Where is…
 | --- | --- |
 | `addItem({ name, retailer, price, category, arriving, ordered })` | **writes** an item on its way; returns its path |
 | `delivered(path, { date, place })` | **writes** it as arrived; returns `{ returnBy, reminded }` |
+| `restocked(path, { count, paid, date })` | **writes** more of a consumable; returns `{ stock }` |
 | `places()`, `categories()` | the places and categories in use, as `Home / Kitchen` |
 | `open(path)` | opens Inventory on that item |
 
@@ -214,7 +242,7 @@ The plugin fetches nothing itself. If you set a photo as a web address, Obsidian
 
 It reads only the items folder and any folders you add. It writes item notes, the photos and
 receipts you choose (saved with your attachments), and `Moving/Box labels.md` and
-`Insurance report.md` when you ask for them. Reminders are handed to Brewin Planner, which writes the
+`Insurance report.md` when you ask for them. Reminders and shopping tasks are handed to Brewin Planner, which writes the
 task.
 
 ### Building

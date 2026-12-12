@@ -83,5 +83,7 @@ export function changeLabel(name: string, keys: string[], renamedFrom?: string):
   if (k.has("soldPrice") || k.has("soldDate") || (k.has("active") && k.size === 1)) return `${name}'s status`;
   if (k.size === 1 && k.has("place")) return `move ${name}`;
   if (k.size === 1 && k.has("destination")) return `${name}'s room`;
+  if (k.has("restocks")) return `restock ${name}`;
+  if (k.size === 1 && k.has("stock")) return `use one ${name}`;
   return `edit ${name}`;
 }

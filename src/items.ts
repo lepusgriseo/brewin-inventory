@@ -3,6 +3,7 @@
 // a [[link]]) into one shape, and works out status and money. Pure, no Obsidian imports.
 
 import { Place, parsePlace } from "./places";
+import { ConsumableFields, consumableSpent, isConsumable, restocksOf } from "./consumables";
 
 export interface Item {
   path: string;
@@ -38,6 +39,12 @@ export interface Item {
   lentDate: string | null;
   /** For a moving box: the room it goes to in the new home (`destination`). */
   destination: string | null;
+  /** A consumable's fields (consumables.ts): `stock` null means it isn't one. */
+  stock: number | null;
+  lowAt: number | null;
+  unit: string | null;
+  forItems: string[];
+  restocks: string[];
 }
 
 export type Status = "owned" | "sold" | "gone" | "arriving";
@@ -45,11 +52,12 @@ export type Status = "owned" | "sold" | "gone" | "arriving";
 /** The properties an item note keeps, in the order a new note gets them. */
 export const ITEM_KEYS = [
   "quantity", "bought date", "bought price", "sold date", "sold price", "brand", "model", "serial", "retailer", "arriving",
-  "photo", "receipt", "warranty until", "return by", "lent to", "lent date", "color", "size", "material", "place", "destination", "active", "comments",
+  "photo", "receipt", "warranty until", "return by", "lent to", "lent date", "color", "size", "material", "place", "destination",
+  "stock", "low at", "unit", "for", "restocks", "active", "comments",
 ] as const;
 
 /** Keys that mark a note in the items folder as an item even without the tag. */
-const ITEM_HINTS = ["place", "bought price", "bought date", "quantity"];
+const ITEM_HINTS = ["place", "bought price", "bought date", "quantity", "stock"];
 
 type FM = Record<string, unknown> | null | undefined;
 
@@ -143,6 +151,23 @@ export function itemFromFrontmatter(path: string, name: string, fm: FM, prefix: 
     destination: plain(get(fm, "destination")),
     photo: fileRef(get(fm, "photo")),
     receipt: fileRef(get(fm, "receipt")),
+    ...consumableFields(fm),
+  };
+}
+
+/** `stock`, `low at`, `unit`, `for` and `restocks`, read as people write them. */
+function consumableFields(fm: FM): ConsumableFields {
+  const n = (v: unknown) => {
+    const x = toNumber(v);
+    return x === null ? null : Math.max(0, Math.round(x));
+  };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === null || v === undefined || v === "" ? [] : [v]);
+  return {
+    stock: n(get(fm, "stock")),
+    lowAt: n(get(fm, "low at")),
+    unit: plain(get(fm, "unit")),
+    forItems: list(get(fm, "for")).map((x) => String(x).trim().replace(/^\[\[|\]\]$/g, "").split("|")[0].trim()).filter(Boolean),
+    restocks: list(get(fm, "restocks")).map((x) => String(x).trim()).filter(Boolean),
   };
 }
 
@@ -176,10 +201,13 @@ export const MISSING_LABEL: Record<Missing, string> = { price: "price", place: "
 /** What an item still lacks, in the order the fill-in window asks. */
 export function missingFields(item: Item): Missing[] {
   const out: Missing[] = [];
-  if (item.price === null) out.push("price");
-  if (item.place.kind === "none") out.push("place");
+  // A consumable's price and date can come from its restocks, and it needn't have a place.
+  const c = isConsumable(item);
+  const rs = c ? restocksOf(item) : [];
+  if (item.price === null && !(c && rs.some((r) => r.paid !== null))) out.push("price");
+  if (item.place.kind === "none" && !c) out.push("place");
   if (!item.category.length) out.push("category");
-  if (!item.bought) out.push("bought");
+  if (!item.bought && !(c && rs.some((r) => r.date))) out.push("bought");
   return out;
 }
 
@@ -192,7 +220,7 @@ export function statusOf(item: Item): Status {
 }
 
 /** What was paid for all of them, or null when the price isn't known. */
-export const spentOn = (item: Item): number | null => (item.price === null ? null : item.price * item.quantity);
+export const spentOn = (item: Item): number | null => (isConsumable(item) ? consumableSpent(item) : item.price === null ? null : item.price * item.quantity);
 
 export const categoryLabel = (item: Item): string => (item.category.length ? item.category.join(" / ") : "Uncategorised");
 export const topCategory = (item: Item): string => item.category[0] ?? "Uncategorised";

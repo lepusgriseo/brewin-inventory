@@ -353,3 +353,16 @@ body.is-phone .brewin-inventory-quick-label { display: none; }
 body.is-phone .brewin-inventory-head .brewin-inventory-btn { min-width: 44px; justify-content: center; }
 body.is-phone .brewin-inventory-window .modal-title { padding-inline: 48px; }
 .brewin-inventory-badge.is-arriving { background: color-mix(in srgb, var(--color-blue) 22%, var(--background-primary)); }
+
+/* Consumables: what's left, with − and ＋ either side. Running low is said in words; the edge backs it up. */
+.brewin-inventory-stock { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
+.brewin-inventory-stock.is-low, .brewin-inventory-stock.is-out { border-color: var(--color-orange); }
+.brewin-inventory-stock .brewin-inventory-btn.brewin-inventory-stock-btn { min-width: 44px; min-height: 44px; font-size: 1.2em; justify-content: center; }
+.brewin-inventory-stock-text { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: center; text-align: center; }
+.brewin-inventory-stock-low { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.brewin-inventory-badge.is-low { background: color-mix(in srgb, var(--color-orange) 25%, var(--background-primary)); }
+.brewin-inventory-link { color: var(--text-accent); cursor: pointer; }
+.brewin-inventory-toast { display: flex; flex-direction: column; gap: 8px; }
+.brewin-inventory-toast-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.brewin-inventory-toast-row button { min-height: 44px; }
+.brewin-inventory .brewin-inventory-off { display: none; }

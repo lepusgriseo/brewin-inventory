@@ -29,9 +29,13 @@ export interface InventorySettings {
   insuranceOn: boolean;
   /** Category guesses from an item's name and brand. */
   guessesOn: boolean;
+  /** Things that get used up: what's left, running low, restocks. */
+  consumablesOn: boolean;
+  /** Offer a Brewin Planner shopping task when a consumable runs low. */
+  shopOn: boolean;
 }
 
-export type FeatureSwitch = "moving" | "deadlinesOn" | "lendingOn" | "photosOn" | "insuranceOn" | "guessesOn";
+export type FeatureSwitch = "moving" | "deadlinesOn" | "lendingOn" | "photosOn" | "insuranceOn" | "guessesOn" | "consumablesOn";
 
 export const DEFAULT_SETTINGS: InventorySettings = {
   folder: "Inventory",
@@ -48,6 +52,8 @@ export const DEFAULT_SETTINGS: InventorySettings = {
   photosOn: true,
   insuranceOn: true,
   guessesOn: true,
+  consumablesOn: true,
+  shopOn: true,
 };
 
 const clampInt = (v: unknown, min: number, max: number, d: number) => {
@@ -75,6 +81,8 @@ export function cleanSettings(raw: unknown): InventorySettings {
     photosOn: bool(r.photosOn, D.photosOn),
     insuranceOn: bool(r.insuranceOn, D.insuranceOn),
     guessesOn: bool(r.guessesOn, D.guessesOn),
+    consumablesOn: bool(r.consumablesOn, D.consumablesOn),
+    shopOn: bool(r.shopOn, D.shopOn),
   };
 }
 
@@ -190,6 +198,16 @@ export class InventorySettingTab extends PluginSettingTab {
       feature("lendingOn", "🤝 Lending", "Lent to whom and since when.", "Lend and Got it back on each card, and the Lent out filter."),
       feature("photosOn", "📷 Photos and receipts", "A picture and a receipt per item.", "The Photo and Receipt fields, the camera in Quick add, and pictures on the cards. Off, the properties stay in the notes."),
       feature("insuranceOn", "🧾 Insurance report", "Value by room, as a note of tables or CSV.", "The report buttons on the Spending tab."),
+      feature("consumablesOn", "🖊️ Consumables", "Things that get used up: refills, ink, notebooks, kitchen roll.", "What's left on the card with − and ＋, Restock, Running low in Coming up, and the Consumables and Running low filters. A consumable is an item with a stock number.", [
+        settingRow("Add to shopping in Brewin Planner", "When one runs low, offer a task to buy more, with the shopping context. Needs Brewin Planner.", (row) =>
+          row.addToggle((t) =>
+            t.setValue(s.shopOn).onChange(async (v) => {
+              s.shopOn = v;
+              await this.plugin.saveSettings();
+            }),
+          ),
+        ),
+      ]),
       feature("guessesOn", "★ Category guesses", "Categories guessed from an item's name and brand.", "Learned from the items you've already filed, and shown first in the Category suggestions."),
     ];
     return [group("General", general), group("Features", features)];

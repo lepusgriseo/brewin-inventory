@@ -4,7 +4,7 @@
 
 import { App, Modal, Notice, setIcon } from "obsidian";
 import { attachFile } from "./attach";
-import { field, onClickAsync, placeChoices } from "./modals";
+import { consumableFields, field, onClickAsync, placeChoices } from "./modals";
 import { parsePlace } from "./places";
 import { categorySuggester } from "./suggest";
 import type BrewinInventoryPlugin from "./main";
@@ -86,6 +86,8 @@ export class QuickAddModal extends Modal {
     });
     const place = field(grid, "Place", { value: this.place, placeholder: "Room/Shelf, or pick an item it's in", suggest: () => placeChoices(items) });
     place.parentElement?.addClass("is-wide");
+    // Walking round with a phone: a drawer of refills counts too.
+    const cons = cfg.consumablesOn ? consumableFields(this.app, grid, null, items) : null;
     const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
 
     const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });
@@ -98,7 +100,9 @@ export class QuickAddModal extends Modal {
       another.disabled = add.disabled = true;
       try {
         const where = place.value.trim();
-        const path = await this.plugin.store.create(n, { category: category(), place: parsePlace(where) }, items);
+        const c = cons ? cons.read(null, 1, null) : {};
+        if (typeof c === "string") return void error.setText(c);
+        const path = await this.plugin.store.create(n, { category: category(), place: parsePlace(where), ...c }, items);
         if (this.photo && cfg.photosOn) {
           const link = await attachFile(this.app, this.photo, `${n} photo`, path);
           await this.plugin.store.update(path, { photo: link });

@@ -3,6 +3,7 @@
 
 import { Item, categoryLabel, money, spentOn, statusOf } from "./items";
 import { locate } from "./places";
+import { isConsumable, stockValue, unitPrice } from "./consumables";
 import { isBox } from "./moving";
 
 export interface InsuranceRoom {
@@ -14,6 +15,11 @@ export interface InsuranceRoom {
 
 export const NO_PLACE = "No place";
 
+/** What it's insured for: what was paid, or for a consumable, what's left of it. */
+export const insuredValue = (i: Item): number | null => (isConsumable(i) ? stockValue(i) : spentOn(i));
+/** How many there are: a consumable's stock, otherwise its quantity. */
+const qty = (i: Item): number => (isConsumable(i) ? (i.stock ?? 0) : i.quantity);
+
 /** Owned things (moving boxes aside) by room, the most valuable room first; within a room, by value. */
 export function insuranceRooms(items: Item[], index: Map<string, Item>): InsuranceRoom[] {
   const rooms = new Map<string, InsuranceRoom>();
@@ -22,13 +28,14 @@ export function insuranceRooms(items: Item[], index: Map<string, Item>): Insuran
     const room = locate(i, index).places[0] ?? NO_PLACE;
     const r = rooms.get(room.toLowerCase()) ?? { room, items: [], value: 0, unpriced: 0 };
     r.items.push(i);
-    const v = spentOn(i);
+    const v = insuredValue(i);
     if (v === null) r.unpriced++;
     else r.value += v;
     rooms.set(room.toLowerCase(), r);
   }
   const out = [...rooms.values()];
-  for (const r of out) r.items.sort((a, b) => (spentOn(b) ?? -1) - (spentOn(a) ?? -1) || a.name.localeCompare(b.name));
+  const worth = (i: Item) => insuredValue(i) ?? -1;
+  for (const r of out) r.items.sort((a, b) => worth(b) - worth(a) || a.name.localeCompare(b.name));
   return out.sort((a, b) => Number(a.room === NO_PLACE) - Number(b.room === NO_PLACE) || b.value - a.value || a.room.localeCompare(b.room));
 }
 
@@ -60,9 +67,9 @@ export function insuranceNote(rooms: InsuranceRoom[], index: Map<string, Item>, 
     for (const i of r.items) {
       const loc = locate(i, index);
       const where = [...loc.places.slice(1), ...loc.containers].join(" › ");
-      const v = spentOn(i);
+      const v = insuredValue(i);
       out.push(
-        `| [[${cell(i.name)}]] | ${cell(where)} | ${cell(categoryLabel(i))} | ${i.bought ?? ""} | ${i.quantity} | ${v === null ? "—" : money(v, cur)} | ${cell(i.serial ?? "")} | ${proof(i)} |`,
+        `| [[${cell(i.name)}]] | ${cell(where)} | ${cell(categoryLabel(i))} | ${i.bought ?? ""} | ${qty(i)} | ${v === null ? "—" : money(v, cur)} | ${cell(i.serial ?? "")} | ${proof(i)} |`,
       );
     }
     out.push("");
@@ -80,10 +87,10 @@ export function insuranceCsv(rooms: InsuranceRoom[], index: Map<string, Item>): 
   for (const r of rooms) {
     for (const i of r.items) {
       const loc = locate(i, index);
-      const v = spentOn(i);
+      const v = insuredValue(i);
       rows.push([
         r.room, [...loc.places.slice(1), ...loc.containers].join(" > "), i.name, categoryLabel(i), i.brand ?? "", i.model ?? "", i.serial ?? "", i.bought ?? "",
-        i.quantity, i.price ?? "", v === null ? "" : Math.round(v * 100) / 100, i.photo ?? "", i.receipt ?? "",
+        qty(i), (isConsumable(i) ? unitPrice(i) : i.price) ?? "", v === null ? "" : Math.round(v * 100) / 100, i.photo ?? "", i.receipt ?? "",
       ]);
     }
   }

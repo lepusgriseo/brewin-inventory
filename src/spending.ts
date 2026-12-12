@@ -1,7 +1,8 @@
 // What the money says: totals, and where it went by category, by place and over time, plus what came
 // back from selling. Pure.
 
-import { Item, spentOn, statusOf, topCategory } from "./items";
+import { Item, missingFields, spentOn, statusOf, topCategory } from "./items";
+import { isConsumable, restocksOf } from "./consumables";
 import { locate } from "./places";
 
 export interface Totals {
@@ -33,9 +34,10 @@ export function totals(items: Item[]): Totals {
     t[st] += 1;
     if (st === "owned") {
       t.ownedSpent += s;
-      if (i.price === null) t.noPrice++;
-      if (i.place.kind === "none") t.noPlace++;
-      if (!i.bought) t.noDate++;
+      const miss = missingFields(i);
+      if (miss.includes("price")) t.noPrice++;
+      if (miss.includes("place")) t.noPlace++;
+      if (miss.includes("bought")) t.noDate++;
     }
     if (i.soldPrice !== null) t.gotBack += i.soldPrice * (st === "sold" ? 1 : 0);
   }
@@ -87,8 +89,27 @@ export function byPlace(items: Item[], index: Map<string, Item>): Bar[] {
   return group(owned, (i) => locate(i, index).places[0] ?? "No place");
 }
 
+/**
+ * A consumable as its purchases: one row per restock, each in its own month, so a year of refills
+ * shows when the money went. Everything else stays as it is.
+ */
+export function purchaseRows(items: Item[]): Item[] {
+  const out: Item[] = [];
+  for (const i of items) {
+    if (!isConsumable(i)) {
+      out.push(i);
+      continue;
+    }
+    const rs = restocksOf(i);
+    if (!rs.length) out.push(i);
+    for (const r of rs) out.push({ ...i, stock: null, restocks: [], bought: r.date, quantity: 1, price: r.paid });
+  }
+  return out;
+}
+
 /** By the year it was bought, each with its months; undated items in one bar at the end. */
-export function byYear(items: Item[]): Bar[] {
+export function byYear(all: Item[]): Bar[] {
+  const items = purchaseRows(all);
   const dated = items.filter((i) => i.bought);
   const bars = group(dated, (i) => i.bought!.slice(0, 4), (i) => i.bought!.slice(0, 7));
   bars.sort((a, b) => b.key.localeCompare(a.key));

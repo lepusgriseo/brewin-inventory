@@ -1,5 +1,9 @@
 import { Notice, Plugin, WorkspaceLeaf } from "obsidian";
 import { ItemModal, WhereIsModal, plannerApi } from "./modals";
+import { isConsumable, lowState, needsMore, restockPatch, stockText, useOne } from "./consumables";
+import { statusOf } from "./items";
+import type { Item } from "./items";
+import { UseOneModal } from "./modals";
 import { Ordered, deliveredPatch, orderedPatch } from "./deliveries";
 import { parsePlace, placePaths } from "./places";
 import { reminderTask } from "./deadlines";
@@ -39,6 +43,18 @@ export default class BrewinInventoryPlugin extends Plugin {
       if (planner && patch.returnBy) await planner.addTask(reminderTask(it.name, "return", patch.returnBy, o.date, s.returnLead));
       return { returnBy: patch.returnBy ?? it.returnBy, reminded: !!planner };
     },
+    /**
+     * More of a consumable has come (a Brewin Planner delivery marked Delivered): the stock goes up and the
+     * purchase is recorded. Returns what's left now.
+     */
+    restocked: async (path: string, o: { count: number; paid?: number | null; date: string }): Promise<{ stock: number }> => {
+      const it = this.store.items().find((i) => i.path === path);
+      if (!it) throw new Error("That item isn't in Inventory any more.");
+      if (!Number.isInteger(o?.count) || o.count < 1) throw new Error("A restock needs how many came.");
+      const patch = restockPatch(it, { date: o.date, count: o.count, paid: typeof o.paid === "number" && Number.isFinite(o.paid) ? o.paid : null });
+      await this.store.update(path, patch);
+      return { stock: patch.stock };
+    },
     /** The places things are kept, as paths ("Home / Kitchen"). */
     places: (): string[] => placePaths(this.store.items()),
     /** The categories in use, as "Tech / Device". */
@@ -69,8 +85,50 @@ export default class BrewinInventoryPlugin extends Plugin {
         return true;
       },
     });
+    this.addCommand({
+      id: "use-one",
+      name: "Use one of…",
+      checkCallback: (checking) => {
+        const list = this.store.items().filter((i) => isConsumable(i) && statusOf(i) === "owned" && (i.stock ?? 0) > 0);
+        if (!this.settings.consumablesOn || !list.length) return false;
+        if (!checking) new UseOneModal(this.app, list, (i) => void this.useOne(i)).open();
+        return true;
+      },
+    });
     this.addCommand({ id: "where-is", name: "Where is…?", callback: () => new WhereIsModal(this.app, this, this.store.items()).open() });
     this.addSettingTab(new InventorySettingTab(this.app, this));
+  }
+
+  /**
+   * One of a consumable used. Says what's left, with Undo, and when this is the one that makes it run
+   * low, offers a Brewin Planner task to buy more.
+   */
+  async useOne(it: Item): Promise<void> {
+    if (it.stock === null || it.stock <= 0) return;
+    const after = { ...it, ...useOne(it) };
+    await this.store.update(it.path, useOne(it));
+    const planner = this.settings.shopOn ? plannerApi(this.app) : null;
+    const offer = planner && needsMore(after) && !needsMore(it);
+    const frag = createFragment((f) => {
+      const box = f.createDiv({ cls: "brewin-inventory-toast" });
+      box.createSpan({ text: `${it.name}: ${stockText(after)}${lowState(after) === "low" ? ", running low" : ""}.` });
+      const row = box.createDiv({ cls: "brewin-inventory-toast-row" });
+      if (offer) {
+        const shop = row.createEl("button", { cls: "mod-cta", text: "Add to shopping" });
+        shop.addEventListener("click", () => void this.addToShopping(after).then(() => notice.hide()));
+      }
+      const undo = row.createEl("button", { text: "Undo" });
+      undo.addEventListener("click", () => void this.undo().then(() => notice.hide()));
+    });
+    const notice = new Notice(frag, offer ? 12000 : 6000);
+  }
+
+  /** A Brewin Planner task to buy more, in the shopping context. */
+  async addToShopping(it: Item): Promise<void> {
+    const planner = plannerApi(this.app);
+    if (!planner) return void new Notice("Brewin Planner isn't on, so there's no shopping list to add to.");
+    await planner.addTask({ title: `Buy ${it.name}`, scheduled: null, contexts: ["shopping"], body: `From [[${it.name}]] in Brewin Inventory: ${stockText(it)}${it.lowAt !== null ? `, low at ${it.lowAt}` : ""}.` });
+    new Notice(`Added “Buy ${it.name}” to your shopping in Brewin Planner.`);
   }
 
   /** Undoes the plugin's last change, and says what happened. */
