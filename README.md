@@ -41,11 +41,13 @@ Each section says what the feature is for. Open **More** for the details.
 
 ### Items
 
-Search by name, brand, place, serial or comment. Tap a card for its details and its buttons: edit,
-move, lend, sold or gone.
+Search by name, brand, place, serial or comment. Tap an item for its details, then **Edit** or
+**Move** it. Lending, selling and the rest are under its ⋯.
 
 <details><summary>More</summary>
 
+- The filters and the order are behind the button beside the search box. The line above the list says which
+  are on, and **Clear** takes them off.
 - Filter by Owned / Sold / Gone, category, room, **Lent out** or **Missing details** (no price, place,
   category or date bought).
 - **Fill in one by one** steps through the items with missing details, asking only for what each lacks.
@@ -54,7 +56,7 @@ move, lend, sold or gone.
 
 ### Places
 
-Rooms, places inside rooms, and items inside other items (📦), with counts and value.
+Rooms, places inside rooms, and items inside other items, with counts and value.
 
 <details><summary>More</summary>
 
@@ -141,7 +143,7 @@ Record who has something, and since when. The **Lent out** filter lists it all.
 
 ### Insurance report
 
-A note of tables with value by room, or **Copy as CSV** for a spreadsheet.
+In the ⋯ at the top: a note of tables with value by room, or the same table copied as CSV for a spreadsheet.
 
 ### Moving house
 
@@ -157,7 +159,7 @@ An extra tab, off until you switch it on: boxes, what's in each, and the room ea
 
 ### Undo
 
-↶, Ctrl/Cmd+Z in the view, or the command takes back the last change, including a room moved with
+*Undo* in the ⋯ at the top, Ctrl/Cmd+Z in the view, or the command takes back the last change, including a room moved with
 everything in it. A note you've edited by hand since is left alone.
 
 ---

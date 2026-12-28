@@ -1,6 +1,6 @@
 // The dialogs: add or edit an item, mark it sold or gone, move or rename a place, and "where is…?".
 
-import { App, FuzzySuggestModal, Modal, Notice } from "obsidian";
+import { App, FuzzySuggestModal, Modal, Notice, Platform } from "obsidian";
 import { Item, categoryLabel, money, statusOf, toNumber } from "./items";
 import { formatRestock, isConsumable, restockPatch, stockText, unitPrice } from "./consumables";
 import { attachFile } from "./attach";
@@ -50,7 +50,7 @@ export function field(
       const q = input.value.trim().toLowerCase();
       const all = opts.suggest!();
       const hits = all.filter((s) => !q || s.text.toLowerCase().includes(q) || s.value.toLowerCase().includes(q)).filter((s) => s.value.toLowerCase() !== q);
-      for (const s of hits.slice(0, 8)) {
+      for (const s of hits.slice(0, Platform.isPhone ? 4 : 8)) {
         const b = chips.createEl("button", { cls: "brewin-inventory-chip", text: s.text });
         b.addEventListener("click", (e) => {
           e.preventDefault();
@@ -85,7 +85,7 @@ export function placeChoices(items: Item[], self?: Item): { text: string; value:
   const paths = placePaths(items).map((p) => ({ text: p.replace(/\//g, " › "), value: p }));
   const holders = items
     .filter((i) => i !== self && statusOf(i) === "owned")
-    .map((i) => ({ text: `📦 in ${i.name}`, value: `[[${i.name}]]` }));
+    .map((i) => ({ text: `inside ${i.name}`, value: `[[${i.name}]]` }));
   return [...paths, ...holders];
 }
 
@@ -128,6 +128,8 @@ export class ItemModal extends Modal {
       placeholder: "Room/Shelf, or pick an item it's in",
       suggest: () => placeChoices(items, it ?? undefined),
     });
+    category.parentElement?.addClass("is-wide");
+    place.parentElement?.addClass("is-wide");
     const price = field(grid, "Price each", { value: it?.price != null ? String(it.price) : "", inputmode: "decimal", placeholder: "0.00" });
     const quantity = field(grid, "Quantity", { value: String(it?.quantity ?? 1), inputmode: "numeric" });
     const bought = field(grid, "Bought", { value: it?.bought ?? "", type: "date" });
@@ -165,7 +167,7 @@ export class ItemModal extends Modal {
       const pickRow = wrap.createDiv({ cls: "brewin-inventory-row" });
       const picker = pickRow.createEl("input", { type: "file", cls: "brewin-inventory-file", attr: { accept, "aria-label": `Choose a file for ${label.toLowerCase()}` } });
       if (camera) picker.setAttr("capture", "environment");
-      const btn = pickRow.createEl("button", { cls: "brewin-inventory-btn", text: camera ? "📷 Take or choose" : "📎 Choose a file" });
+      const btn = pickRow.createEl("button", { cls: "brewin-inventory-btn", text: camera ? "Take or choose a photo" : "Choose a file" });
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         picker.click();
@@ -178,7 +180,7 @@ export class ItemModal extends Modal {
         attachFile(this.app, f, base, it?.path ?? `${this.plugin.store.folder}/${base}.md`)
           .then((link) => {
             input.value = link;
-            btn.setText(`✓ ${link.slice(2, -2)}`);
+            btn.setText(`Saved: ${link.slice(2, -2)}`);
           })
           .catch((err: unknown) => error.setText(err instanceof Error ? err.message : String(err)))
           .finally(() => (btn.disabled = false));
@@ -321,6 +323,7 @@ export class LendModal extends Modal {
       placeholder: "A name, or [[their note]]",
       suggest: () => borrowers(items).map((b) => ({ text: b.replace(/^\[\[(?:.*\/)?([^\]|]*)(?:\|[^\]]*)?\]\]$/, "$1"), value: b })),
     });
+    who.parentElement?.addClass("is-wide");
     const when = field(grid, "Since", { value: it.lentDate ?? today(), type: "date" });
     const error = contentEl.createDiv({ cls: "brewin-inventory-error" });
     const row = contentEl.createDiv({ cls: "brewin-inventory-row brewin-inventory-modal-buttons" });

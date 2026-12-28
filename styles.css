@@ -10,7 +10,7 @@
   overflow-y: auto;
   container-type: inline-size;
 }
-.brewin-inventory-head, .brewin-inventory-tabs, .brewin-inventory-body { max-width: 1200px; margin-inline: auto; }
+.brewin-inventory-topbar, .brewin-inventory-tabs, .brewin-inventory-body { max-width: 1200px; margin-inline: auto; }
 
 /* A wide pane: item cards and the spending sections two-up. */
 @container (min-width: 760px) {
@@ -227,7 +227,7 @@
 .brewin-inventory-sale-nums { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 
 /* ── Dialogs ───────────────────────────────────────────────────────────────── */
-.brewin-inventory-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px 12px; }
+.brewin-inventory-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 12px; }
 .brewin-inventory-form .is-wide { grid-column: 1 / -1; }
 .brewin-inventory-field label {
   display: block;
@@ -273,7 +273,6 @@ body.is-phone .brewin-inventory-card-top,
 body.is-phone .brewin-inventory-node-main,
 body.is-phone .brewin-inventory .brewin-inventory-leaf,
 body.is-phone .brewin-inventory-bar.can-open { min-height: 44px; }
-body.is-phone .brewin-inventory-form { grid-template-columns: minmax(0, 1fr); }
 
 /* Room for Obsidian's phone navigation bar. The floating bar (and the one in auto full screen) is fixed
    over the bottom of the view, and Obsidian only makes room for it in notes and Bases. Measured from
@@ -366,3 +365,105 @@ body.is-phone .brewin-inventory-window .modal-title { padding-inline: 48px; }
 .brewin-inventory-toast-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .brewin-inventory-toast-row button { min-height: 44px; }
 .brewin-inventory .brewin-inventory-off { display: none; }
+
+/* ── The family look ────────────────────────────────────────────────────────
+   One slim bar, quiet rows, one accent. Colour and lettering come from the theme. */
+.brewin-inventory-topbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 4px; min-height: 44px; background: var(--background-primary); }
+.brewin-inventory-topbar-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; }
+.brewin-inventory-topbar button.brewin-inventory-topbar-btn { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.brewin-inventory-topbar button.brewin-inventory-topbar-add { margin-left: 4px; background: var(--interactive-accent); color: var(--text-on-accent); }
+.brewin-inventory-topbar-btn svg { width: 18px; height: 18px; }
+body.is-phone .brewin-inventory-topbar { min-height: 52px; gap: 0; }
+body.is-phone .brewin-inventory-topbar button.brewin-inventory-topbar-btn { width: 44px; height: 44px; }
+body.is-phone .brewin-inventory-topbar-btn svg { width: 20px; height: 20px; }
+
+/* Windows come up from the bottom, with the main button always in reach. */
+.modal.brewin-inventory-window > :is(.modal-header, .modal-title) { flex: 0 0 auto; }
+.modal.brewin-inventory-window .brewin-inventory-modal-buttons { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; padding: 12px 0; background: var(--modal-background, var(--background-primary)); border-top: 1px solid var(--background-modifier-border); }
+.modal.brewin-inventory-window .modal-content { padding-bottom: 0; }
+.modal.brewin-inventory-window .brewin-inventory-modal-buttons button.brewin-inventory-foot-more { margin-right: auto; width: 34px; padding: 0; justify-content: center; }
+.brewin-inventory-foot-more svg { width: 18px; height: 18px; }
+body.is-phone .modal-container > .modal.brewin-inventory-window { align-self: flex-end; width: 100%; max-width: 100%; margin: 0; border-radius: 12px 12px 0 0; }
+body.is-phone .modal.brewin-inventory-window .modal-content > h3 { font-size: var(--font-ui-medium); margin: 0 0 8px; }
+body.is-phone .modal.brewin-inventory-window .brewin-inventory-modal-buttons button { flex: 1 1 0; min-width: 0; min-height: 48px; height: auto; margin: 0; padding: 4px 8px; line-height: 1.2; white-space: normal; }
+body.is-phone .modal.brewin-inventory-window .brewin-inventory-modal-buttons button.mod-cta { flex: 2 1 0; }
+body.is-phone .modal.brewin-inventory-window .brewin-inventory-modal-buttons button.brewin-inventory-foot-more { flex: 0 0 48px; padding: 0; }
+body.is-phone .modal.brewin-inventory-window .dropdown,
+body.is-phone .modal.brewin-inventory-window input:is([type="text"], [type="date"], [type="time"], [type="search"]) { font-size: 16px; min-height: 44px; }
+/* A setting's name and its control share a line. */
+body.is-phone .modal.brewin-inventory-window .setting-item.setting-item { flex-direction: row; align-items: center; }
+body.is-phone .modal.brewin-inventory-window .setting-item-info { flex: 1 1 45%; }
+body.is-phone .modal.brewin-inventory-window .setting-item.setting-item .setting-item-control { width: auto; min-width: 0; flex: 0 1 auto; max-width: 52%; }
+
+/* Tabs and one-of-two choices: a quiet strip, not a box in a box. */
+.brewin-inventory-tabs { border: none; padding: 2px; gap: 0; border-radius: 6px; margin-bottom: 8px; }
+.brewin-inventory .brewin-inventory-tab { flex: 1 1 0; min-width: 0; padding: 0 4px; height: 32px; border-radius: 4px; font-weight: 500; }
+.brewin-inventory .brewin-inventory-tab.is-active { background: var(--background-modifier-border); box-shadow: none; font-weight: 600; }
+
+/* Search, with the filters behind one button beside it. */
+.brewin-inventory-toolbar { gap: 4px; align-items: center; }
+.brewin-inventory-toolbar button.brewin-inventory-topbar-btn { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+body.is-phone .brewin-inventory-toolbar button.brewin-inventory-topbar-btn { width: 44px; height: 44px; }
+.brewin-inventory-toolbar button.brewin-inventory-filter-btn.is-on { color: var(--text-accent); }
+.brewin-inventory-filters { padding: 4px 0 8px; border-bottom: 1px solid var(--background-modifier-border); }
+.brewin-inventory-chips { margin: 4px 0 8px; }
+.brewin-inventory .brewin-inventory-chip { border-radius: 6px; }
+.brewin-inventory-selects { margin-bottom: 0; }
+body.is-phone .brewin-inventory .brewin-inventory-select { flex: 1 1 30%; padding-left: 8px; }
+.brewin-inventory-count { display: flex; align-items: center; gap: 12px; min-height: 32px; margin: 0; }
+.brewin-inventory-count-text { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.brewin-inventory button.brewin-inventory-link-btn { flex: 0 0 auto; height: 32px; padding: 0 2px; border: none; background: transparent; box-shadow: none; color: var(--text-accent); font-size: var(--font-ui-small); font-weight: 500; }
+body.is-phone .brewin-inventory button.brewin-inventory-link-btn { min-height: 44px; min-width: 44px; }
+
+/* Rows with a hairline between, not cards. */
+.brewin-inventory-section-label { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: var(--font-ui-small); margin: 8px 0 0; }
+.brewin-inventory-card { border: none; border-top: 1px solid var(--background-modifier-border); border-radius: 0; background: none; margin: 0; }
+.brewin-inventory-card-top { padding: 8px 0; border-radius: 0; }
+.brewin-inventory-card-name { font-weight: 500; }
+.brewin-inventory-card.is-open .brewin-inventory-card-name { font-weight: 700; }
+.brewin-inventory-details { padding: 0 0 6px; }
+.brewin-inventory-missing { margin: 0 0 6px; padding: 0; background: none; color: var(--text-muted); }
+.brewin-inventory-actions { padding: 2px 0 10px; }
+.brewin-inventory-badge { padding: 0; border-radius: 0; font-weight: 500; }
+.brewin-inventory-badge, .brewin-inventory-badge.is-sold, .brewin-inventory-badge.is-lent, .brewin-inventory-badge.is-arriving, .brewin-inventory-badge.is-low { background: none; }
+.brewin-inventory-badge.is-lent, .brewin-inventory-badge.is-arriving { color: var(--text-accent); }
+.brewin-inventory-badge.is-low { color: var(--color-orange); }
+.brewin-inventory-photo { margin: 4px 0 6px; max-width: 100%; }
+.brewin-inventory button.brewin-inventory-row-btn { flex: 0 0 auto; width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--text-muted); }
+.brewin-inventory-row-btn svg { width: 18px; height: 18px; }
+body.is-phone .brewin-inventory button.brewin-inventory-row-btn { width: 44px; height: 44px; }
+.brewin-inventory-stock { border: none; border-radius: 0; padding: 0; margin: -6px 0 4px; gap: 4px; }
+.brewin-inventory-stock-text { justify-content: flex-start; text-align: left; font-size: var(--font-ui-small); }
+.brewin-inventory-stock .brewin-inventory-btn.brewin-inventory-stock-btn { min-width: 34px; min-height: 34px; padding: 0; }
+body.is-phone .brewin-inventory-stock .brewin-inventory-btn.brewin-inventory-stock-btn { min-width: 44px; min-height: 44px; }
+
+/* What needs a look soon. */
+.brewin-inventory-soon { margin: 0; padding-bottom: 4px; }
+.brewin-inventory .brewin-inventory-soon .brewin-inventory-leaf, .brewin-inventory .brewin-inventory-nowhere .brewin-inventory-leaf { width: 100%; border: none; border-top: 1px solid var(--background-modifier-border); padding: 5px 0; }
+
+/* Places. */
+.brewin-inventory-tree { gap: 0; }
+.brewin-inventory-node { border: none; border-top: 1px solid var(--background-modifier-border); border-radius: 0; background: none; gap: 0; }
+.brewin-inventory-node-main { padding: 7px 0; border-radius: 0; }
+.brewin-inventory-node-name { font-weight: 500; }
+.brewin-inventory-tree .brewin-inventory-leaf { margin-left: calc(var(--brewin-inventory-depth, 0) * 18px + 3px); }
+
+/* Spending. */
+.brewin-inventory-tiles { gap: 0 16px; margin: 8px 0; padding: 8px 0; border-block: 1px solid var(--background-modifier-border); }
+.brewin-inventory-tile { border: none; border-radius: 0; background: none; padding: 0; }
+.brewin-inventory-tiles + .brewin-inventory-missing { margin: 0; flex-wrap: nowrap; }
+.brewin-inventory-section { border: none; border-radius: 0; background: none; padding: 0; margin: 16px 0 0; }
+.brewin-inventory-section h3 { font-size: var(--font-ui-medium); font-weight: 600; }
+.brewin-inventory-bar { padding-inline: calc(var(--brewin-inventory-depth, 0) * 16px) 0; border-radius: 0; }
+.brewin-inventory-bar-track { height: 4px; border-radius: 2px; }
+.brewin-inventory-teach { border: none; border-radius: 0; background: none; padding: 8px 0; margin: 0; }
+@container (min-width: 760px) { .brewin-inventory-list, .brewin-inventory-sections { gap: 0 32px; } }
+
+/* Windows. */
+.brewin-inventory-field label { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.brewin-inventory-error { min-height: 0; margin: 0; }
+.brewin-inventory-error:not(:empty) { margin-top: 8px; }
+body.is-phone .brewin-inventory-window .brewin-inventory-shot { height: 112px; border-radius: 6px; }
+/* A date's calendar sits at the left of its box: the date starts after it. */
+.modal.brewin-inventory-window input[type="date"] { padding-inline-start: 28px; }
+.brewin-inventory-card.is-open { border-color: var(--background-modifier-border); }

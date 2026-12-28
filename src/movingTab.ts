@@ -6,9 +6,15 @@ import { Item, statusOf } from "./items";
 import { byName, locate, locationLabel } from "./places";
 import { BOX_CATEGORY, BoxRow, boxes, destinationChoices, isBox, labelsNote, nextBoxName, unpacked } from "./moving";
 import { field, onClickAsync } from "./modals";
+import { moreBtn } from "./bar";
 import type BrewinInventoryPlugin from "./main";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The window for a new box. */
+export function newBox(plugin: BrewinInventoryPlugin, items: Item[]): void {
+  new BoxModal(plugin.app, plugin, null, items).open();
+}
 
 export function renderMoving(body: HTMLElement, plugin: BrewinInventoryPlugin, items: Item[], show: (path: string) => void): void {
   const app = plugin.app;
@@ -29,8 +35,6 @@ export function renderMoving(body: HTMLElement, plugin: BrewinInventoryPlugin, i
   tile("Left to pack", String(left.length));
 
   const bar = body.createDiv({ cls: "brewin-inventory-row brewin-inventory-moving-bar" });
-  const add = bar.createEl("button", { cls: "mod-cta brewin-inventory-btn", text: "＋ New box" });
-  add.addEventListener("click", () => new BoxModal(app, plugin, null, items).open());
   const print = bar.createEl("button", { cls: "brewin-inventory-btn" });
   setIcon(print.createSpan({ cls: "brewin-inventory-btn-icon" }), "printer");
   print.createSpan({ text: "Box labels" });
@@ -73,16 +77,18 @@ function drawBox(list: HTMLElement, plugin: BrewinInventoryPlugin, r: BoxRow, it
   });
   if (!r.open) return;
   const actions = card.createDiv({ cls: "brewin-inventory-row brewin-inventory-actions" });
-  const act = (label: string, icon: string, fn: () => void, cta = false) => {
-    const b = actions.createEl("button", { cls: `brewin-inventory-btn${cta ? " mod-cta" : ""}` });
+  const act = (label: string, icon: string, fn: () => void) => {
+    const b = actions.createEl("button", { cls: "brewin-inventory-btn" });
     setIcon(b.createSpan({ cls: "brewin-inventory-btn-icon" }), icon);
     b.createSpan({ text: label });
     b.addEventListener("click", fn);
   };
-  act("Pack", "package-plus", () => new PackPicker(app, plugin, r.box, items).open(), true);
-  act("Room", "door-open", () => new BoxModal(app, plugin, r.box, items).open());
-  act("Unpack", "package-open", () => void unpack(plugin, r));
-  act("Show", "search", () => show(r.box.path));
+  act("Pack", "package-plus", () => new PackPicker(app, plugin, r.box, items).open());
+  moreBtn(actions, `More for ${r.box.name}`, () => [
+    { title: "Change its room", icon: "door-open", run: () => new BoxModal(app, plugin, r.box, items).open() },
+    { title: "Unpack", icon: "package-open", run: () => void unpack(plugin, r) },
+    { title: "Show in Items", icon: "search", run: () => show(r.box.path) },
+  ], "brewin-inventory-row-btn");
 }
 
 /** Everything in the box goes to the box's room; the box is done with. */

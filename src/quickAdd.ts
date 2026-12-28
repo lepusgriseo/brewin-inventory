@@ -74,7 +74,7 @@ export class QuickAddModal extends Modal {
       const c = category();
       if (!c.length) return;
       catRow.createSpan({ cls: "brewin-inventory-hint", text: "Category" });
-      const chip = catRow.createEl("button", { cls: "brewin-inventory-chip is-on", text: `★ ${c.join(" / ")} ✕`, attr: { "aria-label": `Category ${c.join(" / ")}: tap to leave it out` } });
+      const chip = catRow.createEl("button", { cls: "brewin-inventory-chip is-on", text: `${c.join(" / ")} ×`, attr: { "aria-label": `Category ${c.join(" / ")}: tap to leave it out` } });
       chip.addEventListener("click", () => {
         dropped = true;
         paintCat();
